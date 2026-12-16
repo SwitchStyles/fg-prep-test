@@ -232,6 +232,13 @@ function scheduleEntry(resized=false){
 }
 function requestFocusReveal(t){
  cancelReveal();
+ // Focus may follow keyboard dismissal and a full viewport resize before the
+ // queued animation frame runs. Capture that larger resting geometry now;
+ // never replace it with a smaller, still-opening visual viewport.
+ const v=viewport();
+ if(!keyboardOpen&&v.scale<=1.05&&Math.abs(innerWidth-restWidth)<=40){
+  restHeight=Math.max(restHeight,v.height,innerHeight);
+ }
  if(isCarry(t))pendingReveal={target:t,opening:!keyboardOpen,deadline:performance.now()+700};
  scheduleEntry();
 }
