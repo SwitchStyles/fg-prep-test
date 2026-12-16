@@ -42,7 +42,7 @@ for(const [id,n] of Object.entries(expected))t('calculation',id+' audited build-
 const calculations=[
  ['bacon zero carryover',()=>assert.equal(row(fresh(),'bacon').prep,10)],
  ['wraps always zero',()=>assert.equal(row(fresh(),'wraps').prep,2)],
- ['blank is not zero',()=>assert.equal(row(fresh(),'beef').prep,null)],
+ ['blank assumes zero without changing stored carryover',()=>{const r=row(fresh(),'beef');assert.equal(r.prep,3);assert.equal(r.onHand,null);assert.equal(r.done,false)}],
  ['confirmed zero yields round up',()=>assert.equal(row(withCarry(),'beef').prep,3)],
  ['fractional carry before rounding',()=>assert.equal(row(withCarry(fresh(),'beef',1.25),'beef').prep,2)],
  ['large carry clamps zero',()=>assert.equal(row(withCarry(fresh(),'beef',8),'beef').prep,0)],
@@ -94,7 +94,7 @@ const stateTests=[
  ['fixed bacon tampering rejected',()=>{let s=fresh();s.days[start].onHand.bacon=1;throws(()=>c.validate(s))}],
  ['fixed wraps tampering rejected',()=>throws(()=>c.changeCarry(fresh(),start,'wraps',1))],
  ['unfinished day cannot complete',()=>throws(()=>c.finishDay(fresh(),start))],
- ['blank item cannot complete',()=>throws(()=>c.setDone(fresh(),start,'beef',true))],
+ ['blank item can be deliberately completed',()=>{const s=c.setDone(fresh(),start,'beef',true);assert.equal(row(s,'beef').done,true);assert.equal(row(s,'beef').onHand,null)}],
  ['completed flag stored',()=>assert.equal(complete().days[start].completed,true)],
  ['completion history records day',()=>{let s=complete();same(s.prepHistory[0].day,s.days[start])}],
  ['completed carryover immutable',()=>throws(()=>c.changeCarry(complete(),start,'beef',1))],
@@ -111,7 +111,7 @@ const viewTests=[
  ['missing selected date rejected',()=>throws(()=>c.selectDay(fresh(),'2030-02-01'))],
  ['weekly row count',()=>assert.equal(c.weekly(fresh()).length,13)],
  ['weekly seven values',()=>assert.ok(c.weekly(fresh()).every(r=>r.values.length===7))],
- ['unknown weekly total stays blank',()=>{assert.equal(c.weekly(fresh()).find(r=>r.id==='beef').total,null);const b=c.weekly(fresh(),'build').find(r=>r.id==='beef');assert.equal(b.values[0],3);assert.equal(b.values.length,7);assert.ok(b.total>21)}],
+ ['weekly prep includes assumed zero carryover',()=>{const p=c.weekly(fresh()).find(r=>r.id==='beef');same(p.values,[3,4,4,4,4,4,4]);assert.equal(p.total,27);const b=c.weekly(fresh(),'build').find(r=>r.id==='beef');assert.equal(b.values[0],3);assert.equal(b.values.length,7);assert.ok(b.total>21)}],
  ['wrap weekly total 14',()=>assert.equal(c.weekly(fresh()).find(r=>r.id==='wraps').total,14)],
  ['weekly CSV headers',()=>{same(readCSV(c.exportWeek(fresh()))[0],['Item','Unit',...dates,'Total']);const b=readCSV(c.exportWeek(fresh(),'build')).find(r=>r[0]==='Ground beef');assert.equal(b[2],'3');assert.ok(Number(b.at(-1))>21)}],
  ['weekly CSV row count',()=>assert.equal(readCSV(c.exportWeek(fresh())).length,14)],
@@ -132,3 +132,18 @@ const contractTests=[
  ['deploy only exact TEST repo and main',()=>{let w=readFileSync('.github/workflows/deploy.yml','utf8');assert.match(w,/SwitchStyles\/fg-prep-test/);assert.match(w,/refs\/heads\/main/);assert.match(w,/needs: \[regression\]/)}],
  ['no real workbooks or production paths in deploy assets',()=>{let m=JSON.parse(readFileSync('_site/asset-manifest.json'));assert.ok(m.assets.every(a=>!(/\.xlsx|\.docx|production|upstream/i.test(a.path))));assert.ok(existsSync('public/fixtures/sales.csv'))}]
 ];contractTests.forEach(([n,f])=>t('contract',n,f));
+
+const revision3=[
+ ['all 11 editable blanks calculate independent of completion',()=>{let s=fresh();for(const i of c.ITEMS.filter(i=>!i.fixed)){const r=row(s,i.id);assert.equal(r.onHand,null);assert.equal(r.prep,c.ceil(r.build));assert.equal(r.done,false)}}],
+ ['zero is explicit and never completes an item',()=>{let s=withCarry();assert.equal(row(s,'beef').onHand,0);assert.equal(row(s,'beef').done,false);assert.equal(row(s,'beef').prep,3)}],
+ ['clearing a positive amount restores assumed zero',()=>{let s=withCarry(withCarry(fresh(),'beef',2),'beef',null);assert.equal(row(s,'beef').prep,3);assert.equal(row(s,'beef').onHand,null)}],
+ ['changing a checked amount reopens just that item',()=>{let s=c.setDone(c.setDone(fresh(),start,'cheese',true),start,'beef',true);s=withCarry(s,'beef',1);assert.equal(row(s,'beef').done,false);assert.equal(row(s,'cheese').done,true)}],
+ ['repeating explicit zero preserves deliberate completion',()=>{let s=c.setDone(withCarry(),start,'beef',true);same(withCarry(s),s)}],
+ ['same blank does not clear deliberate completion',()=>{let s=c.setDone(fresh(),start,'beef',true);same(withCarry(s,'beef',null),s)}],
+ ['independent blank completion round trip',()=>{let s=c.setDone(fresh(),start,'beef',true);same(decodeBackup(encodeBackup(s)),s)}],
+ ['complete all items with blank carryover and retain history',()=>{let s=fresh();for(let i of c.ITEMS)s=c.setDone(s,start,i.id,true);s=c.finishDay(s,start);assert.equal(s.days[start].completed,true);assert.equal(s.prepHistory[0].day.onHand.beef,null);assert.equal(row(s,'beef').prep,3);same(decodeBackup(encodeBackup(s)),s)}],
+ ['locked blank and explicit zero remain immutable',()=>{let s=fresh();for(let i of c.ITEMS)s=c.setDone(s,start,i.id,true);s=c.finishDay(s,start);throws(()=>withCarry(s));throws(()=>c.setDone(s,start,'beef',false))}],
+ ['weekly mix of blank, zero and nonzero totals',()=>{let s=withCarry(fresh(),'beef',1);s=c.changeCarry(s,dates[1],'beef',0);const r=c.weekly(s).find(r=>r.id==='beef');same(r.values,[2,4,4,4,4,4,4]);assert.equal(r.total,26)}],
+ ['zero changes only selected item and date',()=>{let s=fresh(),n=withCarry(s,'cheese',0);for(const d of dates.slice(1))same(n.days[d],s.days[d]);for(const i of c.ITEMS.filter(i=>i.id!=='cheese'))same(row(n,i.id),row(s,i.id))}],
+ ['negative nonfinite and excessive carryover still rejected',()=>{for(const v of [-1,NaN,Infinity,1e8+1,'0'])throws(()=>withCarry(fresh(),'beef',v))}]
+];revision3.forEach(([n,f])=>t('revision 3',n,f));

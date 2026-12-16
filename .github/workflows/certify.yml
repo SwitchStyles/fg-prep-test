@@ -13,7 +13,7 @@ jobs:
     needs: [regression]
     runs-on: ubuntu-24.04
     steps:
-      - name: Require all 216 checks
+      - name: Require all 252 checks
         env:
           REGRESSION: ${{ needs.regression.result }}
         run: test "$REGRESSION" = success

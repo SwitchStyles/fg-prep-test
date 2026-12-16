@@ -39,11 +39,11 @@ export const emptyDone=()=>Object.fromEntries(ITEMS.map(i=>[i.id,false]));
 export function rowsFor(day){
  const q=quantities(day.quantities);if(!num(day.buffer,100))fail('Invalid beef buffer');
  return ITEMS.map(i=>{let on=day.onHand[i.id];if(i.fixed&&on!==0)fail('Fixed carryover must be zero');if(on!==null&&!num(on))fail('Invalid on hand');
- let build=i.formula(q[i.product],day.buffer);return {id:i.id,name:i.name,unit:i.unit,build,onHand:on,prep:on===null?null:ceil(Math.max(0,build-on)),done:!!day.done[i.id],fixed:i.fixed}});
+ let build=i.formula(q[i.product],day.buffer);return {id:i.id,name:i.name,unit:i.unit,build,onHand:on,prep:ceil(Math.max(0,build-(on??0))),done:!!day.done[i.id],fixed:i.fixed}});
 }
 export const initial=()=>({store:null,buffer:1,theme:'system',activeWeek:null,activeDate:null,days:{},weeks:[],sales:{},forecastHistory:[],prepHistory:[]});
 const dayKeys=['quantities','buffer','onHand','done','completed','source'];
-function validateDay(d){exact(d,dayKeys,'prep day');quantities(d.quantities);exact(d.onHand,ITEMS.map(i=>i.id),'carryover');exact(d.done,ITEMS.map(i=>i.id),'completion flags');if(!num(d.buffer,100)||typeof d.completed!=='boolean'||!cleanText(d.source,500)||!Object.values(d.done).every(v=>typeof v==='boolean'))fail('Invalid day details');const rows=rowsFor(d);if(rows.some(r=>r.done&&r.prep===null)||d.completed&&rows.some(r=>!r.done||r.prep===null))fail('Invalid completion');return d}
+function validateDay(d){exact(d,dayKeys,'prep day');quantities(d.quantities);exact(d.onHand,ITEMS.map(i=>i.id),'carryover');exact(d.done,ITEMS.map(i=>i.id),'completion flags');if(!num(d.buffer,100)||typeof d.completed!=='boolean'||!cleanText(d.source,500)||!Object.values(d.done).every(v=>typeof v==='boolean'))fail('Invalid day details');const rows=rowsFor(d);if(d.completed&&rows.some(r=>!r.done))fail('Invalid completion');return d}
 export function validate(v){
  exact(v,Object.keys(initial()),'Prep state');if(v.store!==null&&!cleanText(v.store,200)||!num(v.buffer,100)||!['light','dark','system'].includes(v.theme)||!plain(v.days)||!plain(v.sales)||!Array.isArray(v.weeks)||!Array.isArray(v.forecastHistory)||!Array.isArray(v.prepHistory))fail('Invalid Prep state');
  if(v.weeks.length>520||v.forecastHistory.length>10000||v.prepHistory.length>10000)fail('Backup exceeds bounds');
@@ -81,9 +81,9 @@ export function applyForecast(state,report,{mode='replace',dates=[],reopen=[]}={
  s.store=report.store;return validate(s);
 }
 export function selectDay(s,date){s=validate(s);if(!s.days[date])fail('Date not imported');s.activeWeek=s.weeks.find(w=>weekDates(w).includes(date));s.activeDate=date;return validate(s)}
-export function changeCarry(s,date,id,value){s=validate(s);const d=s.days[date],i=ITEMS.find(x=>x.id===id);if(!d||d.completed||!i||i.fixed||value!==null&&!num(value))fail('Carryover cannot be changed');d.onHand[id]=value;d.done[id]=false;return validate(s)}
-export function setDone(s,date,id,value){s=validate(s);const d=s.days[date];if(!d||d.completed||typeof value!=='boolean'||!ITEMS.some(i=>i.id===id)||value&&d.onHand[id]===null)fail('Confirm on hand first');d.done[id]=value;return validate(s)}
-export function finishDay(s,date,at=new Date().toISOString()){s=validate(s);const d=s.days[date];if(!d||d.completed||rowsFor(d).some(r=>r.prep===null||!r.done))fail('Confirm all on-hand amounts and complete every item');d.completed=true;s.prepHistory.push({date,day:clone(d),at,reason:'completed'});return validate(s)}
+export function changeCarry(s,date,id,value){s=validate(s);const d=s.days[date],i=ITEMS.find(x=>x.id===id);if(!d||d.completed||!i||i.fixed||value!==null&&!num(value))fail('Carryover cannot be changed');if(d.onHand[id]!==value){d.onHand[id]=value;d.done[id]=false;}return validate(s)}
+export function setDone(s,date,id,value){s=validate(s);const d=s.days[date];if(!d||d.completed||typeof value!=='boolean'||!ITEMS.some(i=>i.id===id))fail('Completion cannot be changed');d.done[id]=value;return validate(s)}
+export function finishDay(s,date,at=new Date().toISOString()){s=validate(s);const d=s.days[date];if(!d||d.completed||rowsFor(d).some(r=>!r.done))fail('Complete every item first');d.completed=true;s.prepHistory.push({date,day:clone(d),at,reason:'completed'});return validate(s)}
 export function reopenDay(s,date,at=new Date().toISOString()){s=validate(s);const d=s.days[date];if(!d?.completed)fail('Day is not completed');s.prepHistory.push({date,day:clone(d),at,reason:'reopened'});d.completed=false;d.done=emptyDone();return validate(s)}
 export function setBuffer(s,value,dates=[]){s=validate(s);if(!num(value,100)||dates.some(d=>!s.days[d]||s.days[d].completed))fail('Invalid buffer or completed date');s.buffer=value;dates.forEach(d=>{s.days[d].buffer=value;s.days[d].done.beef=false});return validate(s)}
 export function setTheme(s,value){s=validate(s);s.theme=value;return validate(s)}
