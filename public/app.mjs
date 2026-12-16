@@ -10,12 +10,21 @@ const fmt=n=>n===null?'—':Number(n.toFixed(4)).toLocaleString('en-US',{maximum
 const money=n=>n===undefined?'Not imported':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const numInput=v=>v===''?null:Number(v);
-let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.0.0',sha:'development',revision:3},onlineReady=false;
+let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.0.0',sha:'development',revision:4},onlineReady=false;
 function tell(message,error=false){status.textContent=message;status.classList.toggle('error',error)}
-function theme(){document.documentElement.dataset.theme=state.theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):state.theme}
+const appearanceQuery=matchMedia('(prefers-color-scheme: dark)');
+const systemAppearance=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function theme(){
+ const appearance=state.theme==='system'?systemAppearance():state.theme;
+ document.documentElement.dataset.theme=appearance;
+ const toggle=$('themeToggle'),target=appearance==='dark'?'light':'dark';
+ toggle.textContent=appearance==='dark'?'☀':'☾';
+ toggle.setAttribute('aria-label','Switch to '+target+' mode');toggle.title='Switch to '+target+' mode';
+ document.querySelector('meta[name=theme-color]').content=appearance==='dark'?'#101216':'#f5f6f8';
+}
 function network(){$('network').textContent=navigator.onLine?'Online':'Offline'}
 function disabled(){return busy||failed?' disabled':''}
-function nav(){document.querySelectorAll('nav button').forEach(b=>{b.setAttribute('aria-current',b.dataset.view===view?'page':'false');b.disabled=busy||failed})}
+function nav(){document.querySelectorAll('nav button').forEach(b=>{b.setAttribute('aria-current',b.dataset.view===view?'page':'false');b.disabled=busy||failed});$('themeToggle').disabled=busy||failed}
 function dayPicker(){return state.activeWeek?'<div class="controls"><label for="week-select">Week</label><select id="week-select"'+disabled()+'>'+state.weeks.map(w=>'<option value="'+w+'" '+(w===state.activeWeek?'selected':'')+'>'+dateLabel(w)+' – '+dateLabel(weekDates(w)[6])+'</option>').join('')+'</select></div><div class="day-select" aria-label="Days">'+weekDates(state.activeWeek).map(d=>'<button data-date="'+d+'" aria-pressed="'+(d===state.activeDate)+'"'+disabled()+'>'+dateLabel(d).split(',')[0]+'<br>'+d.slice(5)+(state.days[d].completed?' ✓':'')+'</button>').join('')+'</div>':''}
 function daily(){
  if(!state.activeDate)return '<section><h2>Daily prep</h2><p>Import a seven-day CrunchTime Pre-Production Summary to get started.</p><button class="primary" data-go="import">Import forecast</button></section>';
@@ -36,8 +45,8 @@ function importView(){
 }
 function history(){const fmtHist=(h,kind)=>'<details><summary>'+dateLabel(h.date)+' · '+(kind==='prep'?h.reason:'Forecast replaced')+'</summary><p>'+esc(h.at)+'</p><div class="scrolltable"><table><thead><tr><th>Item</th><th>Build to</th><th>On hand</th><th>Prep</th></tr></thead><tbody>'+rowsFor(kind==='prep'?h.day:h.previous).map(r=>'<tr><td>'+r.name+'</td><td>'+fmt(r.build)+'</td><td>'+(r.onHand===null?'0 (assumed)':fmt(r.onHand))+'</td><td>'+fmt(r.prep)+'</td></tr>').join('')+'</tbody></table></div></details>';
  return '<section><h2>Prep history</h2>'+(state.prepHistory.length?[...state.prepHistory].reverse().map(h=>fmtHist(h,'prep')).join(''):'<p>No completed days yet.</p>')+'</section><section><h2>Forecast history</h2>'+(state.forecastHistory.length?[...state.forecastHistory].reverse().map(h=>fmtHist(h,'forecast')).join(''):'<p>No forecast replacements yet.</p>')+'</section>'}
-function settings(){return '<section><h2>Settings</h2><label for="theme">Appearance</label><select id="theme"'+disabled()+'>'+['system','light','dark'].map(t=>'<option '+(state.theme===t?'selected':'')+'>'+t+'</option>').join('')+'</select><h3 style="margin-top:18px">Ground beef</h3><p>17.34 lb per case. Buffer defaults to one case. Changing the default only affects new days unless you explicitly select the current date.</p><label for="buffer">Buffer (cases)</label><input id="buffer" type="number" min="0" max="100" step="any" value="'+state.buffer+'"><label class="done"><input type="checkbox" id="buffer-current" '+(!state.activeDate||state.days[state.activeDate].completed?'disabled':'')+'> Apply to selected unfinished date</label><button id="save-buffer" class="primary"'+disabled()+'>Save buffer</button></section><section><h2>Backup &amp; recovery</h2><p>Backups contain local data, including forecasts and history. Keep them private. Restore replaces this Prep data only after validation and saves a recovery snapshot.</p><div class="actions"><button id="backup"'+disabled()+'>Export backup</button><button id="recover"'+disabled()+'>Restore recovery snapshot</button></div><label for="restore-file">Restore Prep JSON backup</label><input id="restore-file" type="file" accept=".json,application/json"'+disabled()+'></section><section><h2>Build diagnostics</h2><p>Version '+descriptor.version+' TEST Revision 3</p><p>Commit <code id="build-sha">'+esc(build.sha)+'</code></p><p>Storage: <code>'+DB_NAME+'</code><br>Revision: <span id="storage-revision">'+store.revision+'</span><br>Module contract: '+descriptor.contract+' · Schema: '+descriptor.storageSchema+'<br>Offline: <span id="offline-ready">'+(onlineReady?'Ready':'Preparing')+'</span></p><button id="check-update">Check for update</button> <button id="verify-update">Exercise TEST update</button><p class="muted">Exercise switches the offline cache generation without changing the commit or data. Generation: <span id="cache-generation">'+(registration?.active?.scriptURL?.endsWith('/sw-verify.js')?'Verification':'Normal')+'</span>.</p><p><a href="./version.json">Build identity</a> · <a href="./asset-manifest.json">Asset manifest</a></p></section>'}
-function render(){theme();nav();app.innerHTML=({daily,weekly:week,import:importView,history,settings}[view])();app.setAttribute('aria-busy',String(busy))}
+function settings(){return '<section><h2>Settings</h2><label for="theme">Appearance</label><select id="theme"'+disabled()+'>'+['system','light','dark'].map(t=>'<option '+(state.theme===t?'selected':'')+'>'+t+'</option>').join('')+'</select><h3 style="margin-top:18px">Ground beef</h3><p>17.34 lb per case. Buffer defaults to one case. Changing the default only affects new days unless you explicitly select the current date.</p><label for="buffer">Buffer (cases)</label><input id="buffer" type="number" min="0" max="100" step="any" value="'+state.buffer+'"><label class="done"><input type="checkbox" id="buffer-current" '+(!state.activeDate||state.days[state.activeDate].completed?'disabled':'')+'> Apply to selected unfinished date</label><button id="save-buffer" class="primary"'+disabled()+'>Save buffer</button></section><section><h2>Backup &amp; recovery</h2><p>Backups contain local data, including forecasts and history. Keep them private. Restore replaces this Prep data only after validation and saves a recovery snapshot.</p><div class="actions"><button id="backup"'+disabled()+'>Export backup</button><button id="recover"'+disabled()+'>Restore recovery snapshot</button></div><label for="restore-file">Restore Prep JSON backup</label><input id="restore-file" type="file" accept=".json,application/json"'+disabled()+'></section><section><h2>Build diagnostics</h2><p>Version '+descriptor.version+' TEST Revision 4</p><p>Commit <code id="build-sha">'+esc(build.sha)+'</code></p><p>Storage: <code>'+DB_NAME+'</code><br>Revision: <span id="storage-revision">'+store.revision+'</span><br>Module contract: '+descriptor.contract+' · Schema: '+descriptor.storageSchema+'<br>Offline: <span id="offline-ready">'+(onlineReady?'Ready':'Preparing')+'</span></p><button id="check-update">Check for update</button> <button id="verify-update">Exercise TEST update</button><p class="muted">Exercise switches the offline cache generation without changing the commit or data. Generation: <span id="cache-generation">'+(registration?.active?.scriptURL?.endsWith('/sw-verify.js')?'Verification':'Normal')+'</span>.</p><p><a href="./version.json">Build identity</a> · <a href="./asset-manifest.json">Asset manifest</a></p></section>'}
+function render(){clearEntryGeometry();theme();nav();app.innerHTML=({daily,weekly:week,import:importView,history,settings}[view])();app.setAttribute('aria-busy',String(busy))}
 let editSerial=0;
 function refreshDaily(){
  if(view!=='daily'||!state.activeDate||!$('completion-count'))return;
@@ -86,6 +95,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
  }
  if(b.dataset.date)return persist(selectDay(state,b.dataset.date),'Date saved');
  switch(b.id){
+ case 'themeToggle':return persist(setTheme(state,document.documentElement.dataset.theme==='dark'?'light':'dark'),'Appearance saved');
  case 'completion-mode':{
   const enabled=b.getAttribute('aria-pressed')!=='true';
   b.setAttribute('aria-pressed',String(enabled));
@@ -123,12 +133,75 @@ document.addEventListener('change',e=>{const t=e.target;if(!store||busy||failed)
  })});
 document.addEventListener('input',e=>{if(e.target.matches('#carry-form input[type=number]'))guarded(()=>editCarry(e.target))});
 document.addEventListener('submit',e=>{if(e.target.id==='carry-form')e.preventDefault()});
+// Mobile browsers resize or pan the visual viewport independently of the layout viewport.
+ // Keep native focus and keyboard navigation; only reveal a field when it is actually obscured.
+const isCarry=t=>t?.matches?.('#carry-form input[type=number]:not(:disabled)');
+const editableFields=()=>[...document.querySelectorAll('#carry-form input[type=number]:not(:disabled)')];
+const isTextEntry=t=>t?.matches?.('input[type=number]:not(:disabled),input[type=text]:not(:disabled),textarea:not(:disabled)');
+const vv=window.visualViewport;
+const viewport=()=>({width:vv?.width??innerWidth,height:vv?.height??innerHeight,top:vv?.offsetTop??0,scale:vv?.scale??1});
+let restHeight=viewport().height,restWidth=innerWidth,entryFrame=0,settleTimer=0;
+function clearEntryGeometry(){
+ cancelAnimationFrame(entryFrame);entryFrame=0;clearTimeout(settleTimer);
+ document.body.classList.remove('keyboard-entry');
+ $('entry-context').hidden=true;
+ document.documentElement.style.removeProperty('--entry-top');
+ document.documentElement.style.removeProperty('--keyboard-inset');
+}
+function entryGeometry(align=false){
+ const v=viewport(),t=document.activeElement,editing=isTextEntry(t);
+ // A width/orientation change establishes a new baseline; zoom is under the user's control.
+ if(Math.abs(innerWidth-restWidth)>40){restWidth=innerWidth;restHeight=Math.max(innerHeight,v.height)}
+ if(!editing&&v.scale<=1.05)restHeight=Math.max(v.height,Math.min(innerHeight,restHeight));
+ const keyboard=editing&&v.scale<=1.05&&innerWidth<=850&&Math.max(innerHeight-v.height,restHeight-v.height)>=120;
+ document.body.classList.toggle('keyboard-entry',!!keyboard);
+ const context=$('entry-context');
+ context.hidden=!(keyboard&&isCarry(t));
+ if(!keyboard){
+  document.documentElement.style.removeProperty('--entry-top');
+  document.documentElement.style.removeProperty('--keyboard-inset');
+  return;
+ }
+ document.documentElement.style.setProperty('--entry-top',Math.max(0,v.top)+'px');
+ document.documentElement.style.setProperty('--keyboard-inset',Math.max(0,innerHeight-v.height)+'px');
+ if(!isCarry(t))return;
+ const fields=editableFields(),index=fields.indexOf(t),card=t.closest('.item'),next=fields[index+1];
+ const item=card.querySelector('h3'),nextItem=next?.closest('.item').querySelector('h3');
+ $('entry-current').textContent=item.textContent;
+ $('entry-next').textContent=nextItem?.textContent??'End of prep entries';
+ if(!align)return;
+ // Use layout-viewport coordinates on both iOS and browsers that resize the layout.
+ const top=v.top+context.getBoundingClientRect().height+8,bottom=v.top+v.height-12;
+ const head=item.getBoundingClientRect(),input=t.getBoundingClientRect(),cardRect=card.getBoundingClientRect();
+ if(bottom<=top)return;
+ // Prefer current card and next title together when they fit; otherwise prioritize the name and input.
+ const nextHead=nextItem?.getBoundingClientRect();
+ let start=head.top,end=input.bottom;
+ if(cardRect.bottom-start<=bottom-top)end=Math.max(end,cardRect.bottom);
+ if(nextHead&&Math.max(end,nextHead.bottom)-start<=bottom-top)end=Math.max(end,nextHead.bottom);
+ if(end-start>bottom-top){start=input.top;end=input.bottom}
+ const delta=start<top?start-top:end>bottom?Math.min(end-bottom,start-top):0;
+ if(Math.abs(delta)>2)window.scrollBy(0,delta);
+}
+function scheduleEntry(align=true){
+ cancelAnimationFrame(entryFrame);
+ entryFrame=requestAnimationFrame(()=>{entryFrame=0;entryGeometry(align)});
+}
+function settleEntry(){
+ clearTimeout(settleTimer);settleTimer=setTimeout(()=>scheduleEntry(),300);
+}
+window.addEventListener('resize',()=>{scheduleEntry();settleEntry()});
+vv?.addEventListener('resize',()=>{scheduleEntry();settleEntry()});
+ // Native panning can change the visual top; don't fight user-initiated scrolling.
+ vv?.addEventListener('scroll',()=>entryGeometry(false));
 document.addEventListener('focusin',e=>{
- if(!e.target.matches('#carry-form input[type=number]:not(:disabled)'))return;
+ if(isTextEntry(e.target)){scheduleEntry();settleEntry()}
+ if(!isCarry(e.target))return;
  const b=$('completion-mode');
- if(b?.getAttribute('aria-pressed')==='true'){b.setAttribute('aria-pressed','false');document.querySelectorAll('[data-done],[data-zero]').forEach(el=>el.tabIndex=-1);document.querySelectorAll('#carry-form input[type=number]:not(:disabled)').forEach(el=>el.tabIndex=0)}
+ if(b?.getAttribute('aria-pressed')==='true'){b.setAttribute('aria-pressed','false');document.querySelectorAll('[data-done],[data-zero]').forEach(el=>el.tabIndex=-1);editableFields().forEach(el=>el.tabIndex=0)}
 });
 document.addEventListener('focusout',e=>{
+ if(isTextEntry(e.target)){scheduleEntry();settleEntry()}
  const t=e.target;
  if(!t.matches('#carry-form input[type=number][aria-invalid=true]')||!state?.activeDate)return;
  t.value=state.days[state.activeDate].onHand[t.id.slice(6)]??'';t.removeAttribute('aria-invalid');
@@ -157,6 +230,16 @@ async function setupWorker(){if(!('serviceWorker'in navigator))return;try{
  await navigator.serviceWorker.ready;onlineReady=true;showWaiting();if(view==='settings')render();if(navigator.onLine)registration.update().catch(()=>{});
  setInterval(()=>{if(navigator.onLine)registration.update().catch(()=>{})},60000);
  }catch(e){tell('Offline setup failed: '+e.message,true)}}
-window.addEventListener('online',()=>{network();registration?.update().catch(()=>{})});window.addEventListener('offline',network);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>state&&theme());
+window.addEventListener('online',()=>{network();registration?.update().catch(()=>{})});window.addEventListener('offline',network);
+ // Retain the MediaQueryList for reliable change delivery. Some WebKit contexts
+ // miss change notifications during appearance transitions or while suspended.
+ // Reconcile when returning foreground, and only poll visible System-mode pages.
+function reconcileSystemAppearance(){
+ if(state?.theme==='system'&&document.documentElement.dataset.theme!==systemAppearance())theme();
+}
+appearanceQuery.addEventListener('change',reconcileSystemAppearance);
+window.addEventListener('focus',reconcileSystemAppearance);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileSystemAppearance()});
+setInterval(()=>{if(!document.hidden)reconcileSystemAppearance()},1000);
 window.addEventListener('beforeunload',e=>{if(store?.pending||failed){e.preventDefault();e.returnValue=''}});
 try{store=await openStorage();state=store.data;try{const r=await fetch('./version.json',{cache:'no-store'});if(r.ok)build=await r.json()}catch{};network();render();tell('Saved locally');setupWorker()}catch(e){failed=true;tell('Storage unavailable: '+e.message,true);app.textContent='Your data has not been reset. Close other Prep windows, or recover from a private backup.'}
