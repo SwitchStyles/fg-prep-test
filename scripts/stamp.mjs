@@ -8,6 +8,6 @@ writeFileSync('_site/version.json',JSON.stringify({version:'1.0.0',revision:2,en
 const hash=p=>createHash('sha256').update(readFileSync('_site/'+p)).digest('hex');
 const paths=readdirSync('_site',{recursive:true,withFileTypes:true}).filter(d=>d.isFile()).map(d=>(d.parentPath??d.path).replace(/^_site\/?/,'')+'/'+d.name).map(p=>p.replace(/^\//,'')).filter(p=>p!=='sw.js').sort();
 const assets=paths.map(path=>({path,sha256:hash(path)}));
-const worker=readFileSync('_site/sw.js','utf8').replace('__BUILD_SHA__',sha).replace('__ASSETS__',JSON.stringify(assets));writeFileSync('_site/sw.js',worker);
-writeFileSync('_site/asset-manifest.json',JSON.stringify({sha,assets:[...assets,{path:'sw.js',sha256:hash('sw.js')}]},null,2)+'\n');
-console.log('Stamped',sha,assets.length+1,'assets');
+const worker=readFileSync('_site/sw.js','utf8').replace('__BUILD_SHA__',sha).replace('__ASSETS__',JSON.stringify(assets));writeFileSync('_site/sw.js',worker);writeFileSync('_site/sw-verify.js',worker.replace("const SHA='"+sha+"'","const SHA='"+sha+"-verification'"));
+writeFileSync('_site/asset-manifest.json',JSON.stringify({sha,assets:[...assets,{path:'sw.js',sha256:hash('sw.js')},{path:'sw-verify.js',sha256:hash('sw-verify.js')}]},null,2)+'\n');
+console.log('Stamped',sha,assets.length+2,'assets');
