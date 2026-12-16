@@ -1,0 +1,44 @@
+name: Prep TEST regression
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  node:
+    name: Node 120 checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: |
+          set -o pipefail
+          npm test | tee node.log
+          grep -Fx '# tests 120' node.log
+          grep -Fx '# pass 120' node.log
+          grep -Fx '# fail 0' node.log
+          grep -Fx '# skipped 0' node.log
+  browser:
+    name: Browser 32 checks (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test --project=${{ matrix.browser }}
+      - run: node scripts/check-browser-count.mjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: prep-browser-${{ matrix.browser }}
+          path: test-results/

@@ -1,0 +1,6 @@
+import http from 'node:http';import path from 'node:path';import fs from 'node:fs';import {execFileSync} from 'node:child_process';
+const root=path.resolve('_site'),prefix='/fg-prep-test/';const mime={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.csv':'text/csv','.png':'image/png'};
+let offline=false;
+function build(sha){execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:sha}})}
+build('browser-test-1');
+http.createServer((req,res)=>{let u=new URL(req.url,'http://localhost');if(u.pathname==='/__control'){if(u.searchParams.has('build'))build(u.searchParams.get('build'));if(u.searchParams.has('offline'))offline=u.searchParams.get('offline')==='1';res.end('ok');return}if(offline){res.statusCode=503;res.end('offline');return}if(!u.pathname.startsWith(prefix)){res.statusCode=404;res.end();return}let p=path.resolve(root,u.pathname.slice(prefix.length)||'index.html');if(!p.startsWith(root+'/')||!fs.existsSync(p)||!fs.statSync(p).isFile()){res.statusCode=404;res.end();return}res.setHeader('Content-Type',mime[path.extname(p)]||'application/octet-stream');res.setHeader('Cache-Control','no-store');fs.createReadStream(p).pipe(res)}).listen(4173,'127.0.0.1');

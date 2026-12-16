@@ -1,0 +1,19 @@
+name: Prep TEST pull request certification
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  regression:
+    uses: ./.github/workflows/regression.yml
+  certification:
+    name: Prep TEST certification
+    if: always()
+    needs: [regression]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all 216 checks
+        env:
+          REGRESSION: ${{ needs.regression.result }}
+        run: test "$REGRESSION" = success

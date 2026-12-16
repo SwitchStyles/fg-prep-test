@@ -1,2 +1,12 @@
-# fg-prep-test
-Prep Calculator v1.0.0 TEST — standalone feasibility, synthetic fixtures only.
+# Prep Calculator v1.0.0 TEST Revision 2
+
+Standalone feasibility build. **Synthetic fixtures only. Do not put operational data in Git, issues, CI artifacts or public backups.** No production deployment and no Operations Hub integration are authorized. The native contract is version 1; the standalone IndexedDB namespace is independent from any Suite module.
+
+## Calculation audit
+Both supplied workbook variants were examined read-only: seven daily tabs each, 12 forecast-driven rows per day (84 build-to formulas and 84 roundup formulas per workbook). Formula patterns agree in both, with ingredient quantities from the corresponding daily GMP forecast columns. Approved changes: beef 17.34 lb per case (old workbook 20 lb), default one case buffer configurable, fixed zero bacon carryover, lettuce wraps two heads/one pan with zero carryover, shredded lettuce forecast + three heads, exclude all other manual rows. Bacon sheets = pounds / .45; cheese sleeves = slices / 120; peppers pans = pounds / .82; hot dogs each; jalapeño pans = pounds / .48; 80 oz mushroom bags = pounds / 5; onion pans = pounds / 3.15; tomato pans = pounds / 4. Potato bags = pounds / 50, AM half plus one bag capped at total; PM remainder (never negative). Round up after subtracting confirmed carryover. Blank is not zero.
+ 
+## Workflow
+Import a 7-day Pre-Production Summary CSV (7 consecutive calendar dates, 11 required product codes each). Date/product identity, units and store are checked. First import selects a new week; a second file permits explicit replacement of existing dates only. Completed days need explicit reopening. Optional sales forecast is display-only, never drives prep. A separate non-overlapping week can be added. The synthetic examples use a fictitious store and future dates. Do not input real reports until explicitly authorized. Download backups to Files; local browser storage can be evicted and is not cloud synced. Backup restore is validated and transactional; imports and restore preserve an immediate recovery snapshot. Completed and replaced days retain history. An update does not overwrite storage.
+
+## Development
+`npm ci`, `npm test`, `npx playwright install --with-deps chromium firefox webkit`, `npm run test:browser`. `npm run build` stamps public assets; no data files except synthetic fixtures are deployed. All 216 planned regressions must pass before deployment (120 Node + 32 scenarios x 3 browsers). The Pages workflow only runs on this repository's main and verifies the same-build hashes on the live site. Physical iPhone verification is required before any further development or production approval.
