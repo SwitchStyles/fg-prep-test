@@ -4,7 +4,7 @@ import {execSync} from 'node:child_process';
 const sha=process.env.BUILD_SHA||process.env.GITHUB_SHA||'local-test-build';
 if(!/^[a-zA-Z0-9-]{1,80}$/.test(sha))throw Error('Invalid build stamp');
 rmSync('_site',{force:true,recursive:true});cpSync('public','_site',{recursive:true});
-writeFileSync('_site/version.json',JSON.stringify({version:'1.0.0',revision:2,environment:'TEST',sha},null,2)+'\n');
+writeFileSync('_site/version.json',JSON.stringify({version:'1.0.0',revision:3,environment:'TEST',sha},null,2)+'\n');
 const hash=p=>createHash('sha256').update(readFileSync('_site/'+p)).digest('hex');
 const paths=readdirSync('_site',{recursive:true,withFileTypes:true}).filter(d=>d.isFile()).map(d=>(d.parentPath??d.path).replace(/^_site\/?/,'')+'/'+d.name).map(p=>p.replace(/^\//,'')).filter(p=>p!=='sw.js').sort();
 const assets=paths.map(path=>({path,sha256:hash(path)}));
