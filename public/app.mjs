@@ -12,8 +12,10 @@ const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone
 const numInput=v=>v===''?null:Number(v);
 let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.0.0',sha:'development',revision:4},onlineReady=false;
 function tell(message,error=false){status.textContent=message;status.classList.toggle('error',error)}
+const appearanceQuery=matchMedia('(prefers-color-scheme: dark)');
+const systemAppearance=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
 function theme(){
- const appearance=state.theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):state.theme;
+ const appearance=state.theme==='system'?systemAppearance():state.theme;
  document.documentElement.dataset.theme=appearance;
  const toggle=$('themeToggle'),target=appearance==='dark'?'light':'dark';
  toggle.textContent=appearance==='dark'?'☀':'☾';
@@ -228,6 +230,16 @@ async function setupWorker(){if(!('serviceWorker'in navigator))return;try{
  await navigator.serviceWorker.ready;onlineReady=true;showWaiting();if(view==='settings')render();if(navigator.onLine)registration.update().catch(()=>{});
  setInterval(()=>{if(navigator.onLine)registration.update().catch(()=>{})},60000);
  }catch(e){tell('Offline setup failed: '+e.message,true)}}
-window.addEventListener('online',()=>{network();registration?.update().catch(()=>{})});window.addEventListener('offline',network);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>state&&theme());
+window.addEventListener('online',()=>{network();registration?.update().catch(()=>{})});window.addEventListener('offline',network);
+ // Retain the MediaQueryList for reliable change delivery. Some WebKit contexts
+ // miss change notifications during appearance transitions or while suspended.
+ // Reconcile when returning foreground, and only poll visible System-mode pages.
+function reconcileSystemAppearance(){
+ if(state?.theme==='system'&&document.documentElement.dataset.theme!==systemAppearance())theme();
+}
+appearanceQuery.addEventListener('change',reconcileSystemAppearance);
+window.addEventListener('focus',reconcileSystemAppearance);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileSystemAppearance()});
+setInterval(()=>{if(!document.hidden)reconcileSystemAppearance()},1000);
 window.addEventListener('beforeunload',e=>{if(store?.pending||failed){e.preventDefault();e.returnValue=''}});
 try{store=await openStorage();state=store.data;try{const r=await fetch('./version.json',{cache:'no-store'});if(r.ok)build=await r.json()}catch{};network();render();tell('Saved locally');setupWorker()}catch(e){failed=true;tell('Storage unavailable: '+e.message,true);app.textContent='Your data has not been reset. Close other Prep windows, or recover from a private backup.'}
