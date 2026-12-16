@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   node:
-    name: Node 140 checks
+    name: Node 132 checks
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
