@@ -1,4 +1,4 @@
-# Prep Calculator v1.0.0 TEST Revision 4
+# Prep Calculator v1.0.0 TEST Revision 5
 
 Standalone feasibility build. **Synthetic fixtures only. Do not put operational data in Git, issues, CI artifacts or public backups.** No production deployment and no Operations Hub integration are authorized. The native contract is version 1; the standalone IndexedDB namespace is independent from any Suite module.
 
@@ -10,7 +10,7 @@ Import a 7-day Pre-Production Summary CSV (7 consecutive calendar dates, 11 requ
 
 Daily input changes save in place; native Next/Previous and Tab/Shift+Tab skip non-entry controls. Enter advances; Shift+Enter goes back. Use the Keyboard completion controls button for keyboard-only access to checkboxes and zero buttons. A zero button changes just its item, without checking completion. Changing a previously completed item requires rechecking it.
 
-Revision 4 follows the two existing calculators’ color tokens, typography, bottom navigation and corner theme toggle. All numeric fields use at least 16px; manual pinch zoom remains enabled. A reduced visual viewport hides the bottom tabs, displays the current/next editable item and reveals the focused field without re-rendering. System appearance remains available in Settings. Desktop keys and native mobile keyboard arrows retain their existing behavior.
+Revision 5 follows the two existing calculators’ color tokens, typography, bottom navigation and corner theme toggle. All numeric fields use at least 16px; manual pinch zoom remains enabled. A reduced visual viewport hides the bottom tabs, displays the current/next editable item and reveals the focused field without re-rendering. System appearance remains available in Settings. Desktop keys and native mobile keyboard arrows retain their existing behavior. Revision 5 separates viewport observation from one-shot focus positioning: only deliberate numeric focus or first keyboard opening may request a reveal; a touch, pointer or wheel gesture cancels it. The keyboard context is updated without replacing nodes or repeatedly adjusting document height.
 
 ## Development
-`npm ci`, `npm test`, `npx playwright install --with-deps chromium firefox webkit`, `npm run test:browser`. `npm run build` stamps public assets; no data files except synthetic fixtures are deployed. All 288 planned regressions must pass before deployment (132 Node + 52 scenarios x 3 browsers). The Pages workflow only runs on this repository's main and verifies the same-build hashes on the live site. Physical iPhone verification is required before any further development or production approval.
+`npm ci`, `npm test`, `npx playwright install --with-deps chromium firefox webkit`, `npm run test:browser`. `npm run build` stamps public assets; no data files except synthetic fixtures are deployed. All 312 planned regressions must pass before deployment (132 Node + 60 scenarios x 3 browsers). The Pages workflow only runs on this repository's main and verifies the same-build hashes on the live site. Physical iPhone verification is required before any further development or production approval.

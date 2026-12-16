@@ -141,6 +141,85 @@ test('Revision 4 offline keyboard entry and theme preserve local data after relo
 });
 test('Revision 4 stamped update keeps explicit and blank carryover completion and selected appearance',async({page:p,request})=>{
  test.setTimeout(90000);await init(p);await worker(p);await carry(p,'beef',1.25);await done(p,'cheese');await p.emulateMedia({colorScheme:'light'});await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');
- await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 4');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
+ await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 5');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
  await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('#carry-cheese')).toHaveValue('');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(p.locator('#bottomNav')).toBeVisible();await nav(p,'Settings');await expect(p.locator('#build-sha')).toHaveText('browser-test-r4');
+});
+
+// 8 Revision 5 scroll priority regressions. Resize the real browser viewport to
+// model keyboard/toolbar changes; observe actual application scrollBy calls.
+async function settledKeyboard(p,id,height=430){
+ await shrinkKeyboard(p,id,height);await visibleWithKeyboard(p,id);await p.waitForTimeout(200);
+}
+async function trackReveals(p){
+ await p.evaluate(()=>{window.r5ScrollCalls=0;const original=window.scrollBy;if(!window.r5Wrapped){window.r5Wrapped=true;window.scrollBy=function(...args){window.r5ScrollCalls++;return original.apply(window,args)}}});
+}
+const scrollYOf=p=>p.evaluate(()=>scrollY);
+const revealCalls=p=>p.evaluate(()=>window.r5ScrollCalls);
+async function manualPosition(p,delta){
+ return p.evaluate(delta=>{window.scrollTo(0,scrollY+delta);return scrollY},delta);
+}
+async function gesture(p,type='touchmove'){
+ await p.evaluate(type=>document.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})),type);
+}
+async function assertManualPosition(p,position){
+ await p.waitForTimeout(380);
+ expect(Math.abs((await scrollYOf(p))-position)).toBeLessThanOrEqual(2);
+}
+test('Revision 5 real wheel scrolling works in both directions while numeric entry stays focused',async({page:p})=>{
+ await init(p);await settledKeyboard(p,'beef');await trackReveals(p);
+ const before=await scrollYOf(p);await p.mouse.move(20,180);await p.mouse.wheel(0,320);
+ await expect.poll(()=>scrollYOf(p)).toBeGreaterThan(before+100);await p.waitForTimeout(220);const down=await scrollYOf(p);await assertManualPosition(p,down);
+ await p.mouse.wheel(0,-220);await expect.poll(()=>scrollYOf(p)).toBeLessThan(down-70);await p.waitForTimeout(220);const up=await scrollYOf(p);await assertManualPosition(p,up);
+ expect(await revealCalls(p)).toBe(0);await expect(p.locator('#carry-beef')).toBeFocused();await expect(p.locator('#entry-current')).toHaveText('Ground beef');
+});
+test('Revision 5 viewport resize after manual scroll never rearms automatic positioning',async({page:p})=>{
+ await init(p);await settledKeyboard(p,'beef');await trackReveals(p);await gesture(p);const start=await scrollYOf(p);const moved=await manualPosition(p,400);expect(moved).toBeGreaterThan(start+100);
+ for(const height of [410,450,425,460,430]){
+  await p.setViewportSize({width:390,height});await p.waitForTimeout(60);
+  await expect(p.locator('#entry-current')).toHaveText('Ground beef');await expect(p.locator('#bottomNav')).toBeHidden();
+ }
+ const afterNativeResize=await scrollYOf(p);await assertManualPosition(p,afterNativeResize);
+ expect(await revealCalls(p)).toBe(0);await expect(p.locator('#carry-beef')).toBeFocused();
+});
+test('Revision 5 touch gesture before keyboard opening cancels initial focus reveal',async({page:p})=>{
+ await init(p);await p.locator('#carry-beef').focus();await trackReveals(p);await gesture(p,'touchstart');
+ await p.setViewportSize({width:390,height:430});await expect(contextStrip(p)).toBeVisible();await gesture(p,'touchmove');
+ const start=await scrollYOf(p),moved=await manualPosition(p,380);expect(moved).toBeGreaterThan(start+100);
+ await assertManualPosition(p,moved);expect(await revealCalls(p)).toBe(0);await expect(p.locator('#carry-beef')).toBeFocused();
+});
+test('Revision 5 manual pointer movement cancels delayed alignment during keyboard animation',async({page:p})=>{
+ await init(p);await p.locator('#carry-beef').focus();await trackReveals(p);await p.setViewportSize({width:390,height:510});
+ // Gesture occurs as resize notifications arrive; subsequent shrink cannot request a second reveal.
+ const atGesture=await p.evaluate(()=>{document.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true,cancelable:true}));document.dispatchEvent(new Event('touchmove',{bubbles:true}));return window.r5ScrollCalls});
+ await p.setViewportSize({width:390,height:430});await expect(contextStrip(p)).toBeVisible();
+ const moved=await manualPosition(p,380);await assertManualPosition(p,moved);
+ expect(await revealCalls(p)).toBe(atGesture); // No app-driven reveal after the gesture.
+ const old=await revealCalls(p);await p.setViewportSize({width:390,height:410});await p.waitForTimeout(380);expect(await revealCalls(p)).toBe(old);await expect(p.locator('#carry-beef')).toBeFocused();
+});
+test('Revision 5 deliberate Next and Previous rearm one reveal after manual scrolling',async({page:p})=>{
+ await init(p);await settledKeyboard(p,'beef');await trackReveals(p);await gesture(p);await manualPosition(p,350);
+ await p.keyboard.press('Enter');await visibleWithKeyboard(p,'dogs');await expect(p.locator('#entry-current')).toHaveText('Hot dogs');await expect(p.locator('#entry-next')).toHaveText('Jalapeños');
+ expect(await revealCalls(p)).toBeLessThanOrEqual(1);const first=await revealCalls(p);
+ await gesture(p);await manualPosition(p,300);await p.keyboard.press('Shift+Enter');await visibleWithKeyboard(p,'beef');expect((await revealCalls(p))-first).toBeLessThanOrEqual(1);
+ const last=await revealCalls(p);await p.setViewportSize({width:390,height:445});await p.waitForTimeout(380);expect(await revealCalls(p)).toBe(last);
+});
+test('Revision 5 passive viewport updates retain item context nodes and stable keyboard inset',async({page:p})=>{
+ await init(p);await settledKeyboard(p,'beef');await trackReveals(p);
+ await p.evaluate(()=>{const strip=document.querySelector('#entry-context');window.r5Current=strip.querySelector('#entry-current').firstChild;window.r5Next=strip.querySelector('#entry-next').firstChild;window.r5Inset=document.documentElement.style.getPropertyValue('--keyboard-inset');window.r5ContextMutations=0;new MutationObserver(records=>{window.r5ContextMutations+=records.length}).observe(strip,{childList:true,characterData:true,subtree:true})});
+ await gesture(p);await manualPosition(p,340);
+ for(const h of [420,450,430]){await p.setViewportSize({width:390,height:h});await p.evaluate(()=>window.visualViewport?.dispatchEvent(new Event('scroll')))}
+ await p.waitForTimeout(380);
+ expect(await p.evaluate(()=>window.r5ContextMutations===0&&document.querySelector('#entry-current').firstChild===window.r5Current&&document.querySelector('#entry-next').firstChild===window.r5Next&&document.documentElement.style.getPropertyValue('--keyboard-inset')===window.r5Inset)).toBeTruthy();
+ expect(await revealCalls(p)).toBe(0);await expect(contextStrip(p)).toBeVisible();await expect(p.locator('#bottomNav')).toBeHidden();
+});
+test('Revision 5 swipe beginning on zero shortcut is not prevented or mistaken for a tap',async({page:p})=>{
+ await init(p);await settledKeyboard(p,'beef');await p.locator('#carry-beef').fill('1.25');await expect(status(p)).toHaveText('Carryover saved');await trackReveals(p);
+ const allowed=await p.locator('[data-zero=beef]').evaluate(el=>el.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true,cancelable:true})));
+ expect(allowed).toBeTruthy();await gesture(p);const moved=await manualPosition(p,300);await assertManualPosition(p,moved);expect(await revealCalls(p)).toBe(0);
+ await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('#carry-beef')).toBeFocused();await expect(p.locator('[data-done=beef]')).not.toBeChecked();
+});
+test('Revision 5 manual scroll preserves entry and autosave; renewed keyboard session reveals correctly',async({page:p})=>{
+ await init(p);await settledKeyboard(p,'beef');await trackReveals(p);const field=p.locator('#carry-beef');
+ await field.evaluate(el=>{window.r5Input=el});await gesture(p);const moved=await manualPosition(p,330);await assertManualPosition(p,moved);await p.keyboard.type('1.25');await expect(status(p)).toHaveText('Carryover saved');await expect(field).toHaveValue('1.25');await expect(field).toBeFocused();expect(await field.evaluate(el=>el===window.r5Input)).toBeTruthy();const afterTyping=await scrollYOf(p);await assertManualPosition(p,afterTyping);expect(await revealCalls(p)).toBe(0);
+ await field.blur();await expect(p.locator('#bottomNav')).toBeVisible();await expect(contextStrip(p)).toBeHidden();await p.setViewportSize({width:390,height:844});await settledKeyboard(p,'dogs');await expect(p.locator('#entry-current')).toHaveText('Hot dogs');await p.locator('#carry-dogs').fill('4');await expect(status(p)).toHaveText('Carryover saved');await p.reload();await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('#carry-dogs')).toHaveValue('4');
 });

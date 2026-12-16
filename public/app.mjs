@@ -10,7 +10,7 @@ const fmt=n=>n===null?'—':Number(n.toFixed(4)).toLocaleString('en-US',{maximum
 const money=n=>n===undefined?'Not imported':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const numInput=v=>v===''?null:Number(v);
-let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.0.0',sha:'development',revision:4},onlineReady=false;
+let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.0.0',sha:'development',revision:5},onlineReady=false;
 function tell(message,error=false){status.textContent=message;status.classList.toggle('error',error)}
 const appearanceQuery=matchMedia('(prefers-color-scheme: dark)');
 const systemAppearance=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -45,7 +45,7 @@ function importView(){
 }
 function history(){const fmtHist=(h,kind)=>'<details><summary>'+dateLabel(h.date)+' · '+(kind==='prep'?h.reason:'Forecast replaced')+'</summary><p>'+esc(h.at)+'</p><div class="scrolltable"><table><thead><tr><th>Item</th><th>Build to</th><th>On hand</th><th>Prep</th></tr></thead><tbody>'+rowsFor(kind==='prep'?h.day:h.previous).map(r=>'<tr><td>'+r.name+'</td><td>'+fmt(r.build)+'</td><td>'+(r.onHand===null?'0 (assumed)':fmt(r.onHand))+'</td><td>'+fmt(r.prep)+'</td></tr>').join('')+'</tbody></table></div></details>';
  return '<section><h2>Prep history</h2>'+(state.prepHistory.length?[...state.prepHistory].reverse().map(h=>fmtHist(h,'prep')).join(''):'<p>No completed days yet.</p>')+'</section><section><h2>Forecast history</h2>'+(state.forecastHistory.length?[...state.forecastHistory].reverse().map(h=>fmtHist(h,'forecast')).join(''):'<p>No forecast replacements yet.</p>')+'</section>'}
-function settings(){return '<section><h2>Settings</h2><label for="theme">Appearance</label><select id="theme"'+disabled()+'>'+['system','light','dark'].map(t=>'<option '+(state.theme===t?'selected':'')+'>'+t+'</option>').join('')+'</select><h3 style="margin-top:18px">Ground beef</h3><p>17.34 lb per case. Buffer defaults to one case. Changing the default only affects new days unless you explicitly select the current date.</p><label for="buffer">Buffer (cases)</label><input id="buffer" type="number" min="0" max="100" step="any" value="'+state.buffer+'"><label class="done"><input type="checkbox" id="buffer-current" '+(!state.activeDate||state.days[state.activeDate].completed?'disabled':'')+'> Apply to selected unfinished date</label><button id="save-buffer" class="primary"'+disabled()+'>Save buffer</button></section><section><h2>Backup &amp; recovery</h2><p>Backups contain local data, including forecasts and history. Keep them private. Restore replaces this Prep data only after validation and saves a recovery snapshot.</p><div class="actions"><button id="backup"'+disabled()+'>Export backup</button><button id="recover"'+disabled()+'>Restore recovery snapshot</button></div><label for="restore-file">Restore Prep JSON backup</label><input id="restore-file" type="file" accept=".json,application/json"'+disabled()+'></section><section><h2>Build diagnostics</h2><p>Version '+descriptor.version+' TEST Revision 4</p><p>Commit <code id="build-sha">'+esc(build.sha)+'</code></p><p>Storage: <code>'+DB_NAME+'</code><br>Revision: <span id="storage-revision">'+store.revision+'</span><br>Module contract: '+descriptor.contract+' · Schema: '+descriptor.storageSchema+'<br>Offline: <span id="offline-ready">'+(onlineReady?'Ready':'Preparing')+'</span></p><button id="check-update">Check for update</button> <button id="verify-update">Exercise TEST update</button><p class="muted">Exercise switches the offline cache generation without changing the commit or data. Generation: <span id="cache-generation">'+(registration?.active?.scriptURL?.endsWith('/sw-verify.js')?'Verification':'Normal')+'</span>.</p><p><a href="./version.json">Build identity</a> · <a href="./asset-manifest.json">Asset manifest</a></p></section>'}
+function settings(){return '<section><h2>Settings</h2><label for="theme">Appearance</label><select id="theme"'+disabled()+'>'+['system','light','dark'].map(t=>'<option '+(state.theme===t?'selected':'')+'>'+t+'</option>').join('')+'</select><h3 style="margin-top:18px">Ground beef</h3><p>17.34 lb per case. Buffer defaults to one case. Changing the default only affects new days unless you explicitly select the current date.</p><label for="buffer">Buffer (cases)</label><input id="buffer" type="number" min="0" max="100" step="any" value="'+state.buffer+'"><label class="done"><input type="checkbox" id="buffer-current" '+(!state.activeDate||state.days[state.activeDate].completed?'disabled':'')+'> Apply to selected unfinished date</label><button id="save-buffer" class="primary"'+disabled()+'>Save buffer</button></section><section><h2>Backup &amp; recovery</h2><p>Backups contain local data, including forecasts and history. Keep them private. Restore replaces this Prep data only after validation and saves a recovery snapshot.</p><div class="actions"><button id="backup"'+disabled()+'>Export backup</button><button id="recover"'+disabled()+'>Restore recovery snapshot</button></div><label for="restore-file">Restore Prep JSON backup</label><input id="restore-file" type="file" accept=".json,application/json"'+disabled()+'></section><section><h2>Build diagnostics</h2><p>Version '+descriptor.version+' TEST Revision 5</p><p>Commit <code id="build-sha">'+esc(build.sha)+'</code></p><p>Storage: <code>'+DB_NAME+'</code><br>Revision: <span id="storage-revision">'+store.revision+'</span><br>Module contract: '+descriptor.contract+' · Schema: '+descriptor.storageSchema+'<br>Offline: <span id="offline-ready">'+(onlineReady?'Ready':'Preparing')+'</span></p><button id="check-update">Check for update</button> <button id="verify-update">Exercise TEST update</button><p class="muted">Exercise switches the offline cache generation without changing the commit or data. Generation: <span id="cache-generation">'+(registration?.active?.scriptURL?.endsWith('/sw-verify.js')?'Verification':'Normal')+'</span>.</p><p><a href="./version.json">Build identity</a> · <a href="./asset-manifest.json">Asset manifest</a></p></section>'}
 function render(){clearEntryGeometry();theme();nav();app.innerHTML=({daily,weekly:week,import:importView,history,settings}[view])();app.setAttribute('aria-busy',String(busy))}
 let editSerial=0;
 function refreshDaily(){
@@ -133,49 +133,77 @@ document.addEventListener('change',e=>{const t=e.target;if(!store||busy||failed)
  })});
 document.addEventListener('input',e=>{if(e.target.matches('#carry-form input[type=number]'))guarded(()=>editCarry(e.target))});
 document.addEventListener('submit',e=>{if(e.target.id==='carry-form')e.preventDefault()});
-// Mobile browsers resize or pan the visual viewport independently of the layout viewport.
- // Keep native focus and keyboard navigation; only reveal a field when it is actually obscured.
+// Separate passive viewport tracking from one-shot focus reveal. Scrolling and
+// Safari toolbar resize notifications must never create a new reveal request.
 const isCarry=t=>t?.matches?.('#carry-form input[type=number]:not(:disabled)');
 const editableFields=()=>[...document.querySelectorAll('#carry-form input[type=number]:not(:disabled)')];
 const isTextEntry=t=>t?.matches?.('input[type=number]:not(:disabled),input[type=text]:not(:disabled),textarea:not(:disabled)');
 const vv=window.visualViewport;
 const viewport=()=>({width:vv?.width??innerWidth,height:vv?.height??innerHeight,top:vv?.offsetTop??0,scale:vv?.scale??1});
-let restHeight=viewport().height,restWidth=innerWidth,entryFrame=0,settleTimer=0;
+let restHeight=viewport().height,restWidth=innerWidth,entryFrame=0,revealTimer=0;
+let keyboardOpen=false,keyboardInset=null,pendingReveal=null,resizePending=false;
+const root=document.documentElement;
+function cancelReveal(){
+ clearTimeout(revealTimer);revealTimer=0;pendingReveal=null;
+}
 function clearEntryGeometry(){
- cancelAnimationFrame(entryFrame);entryFrame=0;clearTimeout(settleTimer);
+ cancelAnimationFrame(entryFrame);entryFrame=0;resizePending=false;cancelReveal();
+ keyboardOpen=false;keyboardInset=null;
  document.body.classList.remove('keyboard-entry');
  $('entry-context').hidden=true;
- document.documentElement.style.removeProperty('--entry-top');
- document.documentElement.style.removeProperty('--keyboard-inset');
+ root.style.removeProperty('--entry-top');root.style.removeProperty('--keyboard-inset');
 }
-function entryGeometry(align=false){
- const v=viewport(),t=document.activeElement,editing=isTextEntry(t);
- // A width/orientation change establishes a new baseline; zoom is under the user's control.
- if(Math.abs(innerWidth-restWidth)>40){restWidth=innerWidth;restHeight=Math.max(innerHeight,v.height)}
- if(!editing&&v.scale<=1.05)restHeight=Math.max(v.height,Math.min(innerHeight,restHeight));
- const keyboard=editing&&v.scale<=1.05&&innerWidth<=850&&Math.max(innerHeight-v.height,restHeight-v.height)>=120;
- document.body.classList.toggle('keyboard-entry',!!keyboard);
- const context=$('entry-context');
- context.hidden=!(keyboard&&isCarry(t));
- if(!keyboard){
-  document.documentElement.style.removeProperty('--entry-top');
-  document.documentElement.style.removeProperty('--keyboard-inset');
-  return;
+function setGeometryVar(name,value){
+ const px=Math.round(Math.max(0,value))+'px';
+ if(root.style.getPropertyValue(name)!==px)root.style.setProperty(name,px);
+}
+function keyboardGeometry(v,t){
+ const editing=isTextEntry(t);
+ if(Math.abs(innerWidth-restWidth)>40){
+  restWidth=innerWidth;restHeight=Math.max(innerHeight,v.height);
+  keyboardInset=null;cancelReveal();
  }
- document.documentElement.style.setProperty('--entry-top',Math.max(0,v.top)+'px');
- document.documentElement.style.setProperty('--keyboard-inset',Math.max(0,innerHeight-v.height)+'px');
- if(!isCarry(t))return;
- const fields=editableFields(),index=fields.indexOf(t),card=t.closest('.item'),next=fields[index+1];
- const item=card.querySelector('h3'),nextItem=next?.closest('.item').querySelector('h3');
- $('entry-current').textContent=item.textContent;
- $('entry-next').textContent=nextItem?.textContent??'End of prep entries';
- if(!align)return;
- // Use layout-viewport coordinates on both iOS and browsers that resize the layout.
- const top=v.top+context.getBoundingClientRect().height+8,bottom=v.top+v.height-12;
- const head=item.getBoundingClientRect(),input=t.getBoundingClientRect(),cardRect=card.getBoundingClientRect();
+ if(!editing&&v.scale<=1.05)restHeight=Math.max(v.height,Math.min(innerHeight,restHeight));
+ const reduction=Math.max(innerHeight-v.height,restHeight-v.height);
+ // Hysteresis avoids flicker from small viewport changes while Safari pans.
+ const open=!!(editing&&v.scale<=1.05&&innerWidth<=850&&reduction>=(keyboardOpen?70:120));
+ if(keyboardOpen!==open){
+  keyboardOpen=open;keyboardInset=null;
+  document.body.classList.toggle('keyboard-entry',open);
+  if(!open)cancelReveal();
+ }
+ const context=$('entry-context'),show=open&&isCarry(t);
+ if(context.hidden===show)context.hidden=!show;
+ if(!open){
+  root.style.removeProperty('--entry-top');root.style.removeProperty('--keyboard-inset');return;
+ }
+ // Reserve keyboard clearance once for the session. When the layout itself
+ // does not resize (iOS), allow room for the rest of the opening animation
+ // without changing document height again during manual scrolling.
+ if(keyboardInset===null){
+  const inset=Math.max(0,Math.round(innerHeight-v.height));
+  keyboardInset=inset>=70?Math.max(inset,Math.ceil(innerHeight*.6)):0;
+ }
+ setGeometryVar('--keyboard-inset',keyboardInset);
+ if(!show)return;
+ setGeometryVar('--entry-top',v.top);
+ const fields=editableFields(),index=fields.indexOf(t),next=fields[index+1];
+ const currentName=t.closest('.item').querySelector('h3').textContent;
+ const nextName=next?.closest('.item').querySelector('h3').textContent??'End of prep entries';
+ if($('entry-current').textContent!==currentName)$('entry-current').textContent=currentName;
+ if($('entry-next').textContent!==nextName)$('entry-next').textContent=nextName;
+}
+function revealFocused(){
+ const request=pendingReveal;
+ if(!request)return;
+ // Consume before scrolling: subsequent native viewport/scroll events are passive.
+ cancelReveal();
+ const t=document.activeElement,v=viewport();
+ if(t!==request.target||!keyboardOpen||v.scale>1.05||!isCarry(t))return;
+ const context=$('entry-context'),top=v.top+context.getBoundingClientRect().height+8,bottom=v.top+v.height-12;
+ const card=t.closest('.item'),head=card.querySelector('h3').getBoundingClientRect(),input=t.getBoundingClientRect(),cardRect=card.getBoundingClientRect();
  if(bottom<=top)return;
- // Prefer current card and next title together when they fit; otherwise prioritize the name and input.
- const nextHead=nextItem?.getBoundingClientRect();
+ const fields=editableFields(),next=fields[fields.indexOf(t)+1],nextHead=next?.closest('.item').querySelector('h3').getBoundingClientRect();
  let start=head.top,end=input.bottom;
  if(cardRect.bottom-start<=bottom-top)end=Math.max(end,cardRect.bottom);
  if(nextHead&&Math.max(end,nextHead.bottom)-start<=bottom-top)end=Math.max(end,nextHead.bottom);
@@ -183,31 +211,54 @@ function entryGeometry(align=false){
  const delta=start<top?start-top:end>bottom?Math.min(end-bottom,start-top):0;
  if(Math.abs(delta)>2)window.scrollBy(0,delta);
 }
-function scheduleEntry(align=true){
- cancelAnimationFrame(entryFrame);
- entryFrame=requestAnimationFrame(()=>{entryFrame=0;entryGeometry(align)});
+function scheduleEntry(resized=false){
+ resizePending ||= resized;
+ if(entryFrame)return;
+ entryFrame=requestAnimationFrame(()=>{
+  entryFrame=0;const resize=resizePending;resizePending=false;
+  const t=document.activeElement;
+  keyboardGeometry(viewport(),t);
+  const request=pendingReveal;
+  if(!request||request.target!==t||!keyboardOpen||!isCarry(t))return;
+  if(!request.opening){revealFocused();return}
+  // Only initial opening gets a short, bounded debounce for the keyboard animation.
+  // A touch/pointer/wheel event cancels this timer, even before opening has settled.
+  const remaining=Math.max(0,request.deadline-performance.now());
+  if(!revealTimer||resize){
+   clearTimeout(revealTimer);
+   revealTimer=setTimeout(revealFocused,Math.min(140,remaining));
+  }
+ });
 }
-function settleEntry(){
- clearTimeout(settleTimer);settleTimer=setTimeout(()=>scheduleEntry(),300);
+function requestFocusReveal(t){
+ cancelReveal();
+ if(isCarry(t))pendingReveal={target:t,opening:!keyboardOpen,deadline:performance.now()+700};
+ scheduleEntry();
 }
-window.addEventListener('resize',()=>{scheduleEntry();settleEntry()});
-vv?.addEventListener('resize',()=>{scheduleEntry();settleEntry()});
- // Native panning can change the visual top; don't fight user-initiated scrolling.
- vv?.addEventListener('scroll',()=>entryGeometry(false));
+// Resize and visual scrolling can observe geometry and finish an existing opening
+// request, but cannot arm one. Touch scrolling is never prevented.
+window.addEventListener('resize',()=>scheduleEntry(true),{passive:true});
+vv?.addEventListener('resize',()=>scheduleEntry(true),{passive:true});
+vv?.addEventListener('scroll',()=>scheduleEntry(),{passive:true});
+for(const type of ['touchstart','touchmove','pointerdown','wheel']){
+ document.addEventListener(type,cancelReveal,{capture:true,passive:true});
+}
 document.addEventListener('focusin',e=>{
- if(isTextEntry(e.target)){scheduleEntry();settleEntry()}
+ if(isTextEntry(e.target))requestFocusReveal(e.target);
  if(!isCarry(e.target))return;
  const b=$('completion-mode');
  if(b?.getAttribute('aria-pressed')==='true'){b.setAttribute('aria-pressed','false');document.querySelectorAll('[data-done],[data-zero]').forEach(el=>el.tabIndex=-1);editableFields().forEach(el=>el.tabIndex=0)}
 });
 document.addEventListener('focusout',e=>{
- if(isTextEntry(e.target)){scheduleEntry();settleEntry()}
+ if(isTextEntry(e.target)){cancelReveal();scheduleEntry()}
  const t=e.target;
  if(!t.matches('#carry-form input[type=number][aria-invalid=true]')||!state?.activeDate)return;
  t.value=state.days[state.activeDate].onHand[t.id.slice(6)]??'';t.removeAttribute('aria-invalid');
 });
-document.addEventListener('pointerdown',e=>{
- if(e.target.closest('[data-zero]')&&document.activeElement?.matches('#carry-form input[type=number]'))e.preventDefault();
+// Preserve mouse click focus for the zero shortcut, without blocking touch drag
+// starting over that control. A mobile tap retains its normal native semantics.
+document.addEventListener('mousedown',e=>{
+ if(e.target.closest('[data-zero]')&&isCarry(document.activeElement))e.preventDefault();
 });
 document.addEventListener('keydown',e=>{
  const t=e.target;
