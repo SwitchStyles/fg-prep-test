@@ -21,7 +21,7 @@ jobs:
           grep -Fx '# fail 0' node.log
           grep -Fx '# skipped 0' node.log
   browser:
-    name: Browser 52 checks (${{ matrix.browser }})
+    name: Browser 60 checks (${{ matrix.browser }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
