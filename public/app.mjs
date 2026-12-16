@@ -10,7 +10,7 @@ const fmt=n=>n===null?'—':Number(n.toFixed(4)).toLocaleString('en-US',{maximum
 const money=n=>n===undefined?'Not imported':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const numInput=v=>v===''?null:Number(v);
-let store,state,view='daily',preview=null,busy=false,failed=false,registration=null,build={version:'1.0.0',sha:'development',revision:2},onlineReady=false;
+let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.0.0',sha:'development',revision:2},onlineReady=false;
 function tell(message,error=false){status.textContent=message;status.classList.toggle('error',error)}
 function theme(){document.documentElement.dataset.theme=state.theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):state.theme}
 function network(){$('network').textContent=navigator.onLine?'Online':'Offline'}
@@ -25,7 +25,7 @@ function daily(){
 function week(){
  if(!state.activeWeek)return '<section><h2>Weekly prep</h2><p>No forecast imported.</p><button data-go="import">Import forecast</button></section>';
  const dates=weekDates(state.activeWeek);
- return '<section><h2>Weekly prep</h2>'+dayPicker()+'<p>Prep totals reflect confirmed carryover only. A dash means an amount is not yet confirmed.</p><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+dateLabel(d).split(',')[0]+'<br>'+d.slice(5)+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+weekly(state).map(r=>'<tr><th>'+r.name+' <small>'+r.unit+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'<tr><th>Sales (display)</th>'+dates.map(d=>'<td>'+money(state.sales[d])+'</td>').join('')+'<td>'+(dates.every(d=>state.sales[d]!==undefined)?money(dates.reduce((n,d)=>n+state.sales[d],0)):'—')+'</td></tr></tbody></table></div><div class="actions"><button id="print">Print week</button><button id="csv">Export weekly CSV</button></div></section>';
+ return '<section><h2>Weekly '+(weekMode==='build'?'build-to':'prep')+'</h2>'+dayPicker()+'<div class="controls" aria-label="Weekly view"><button id="week-build" aria-pressed="'+(weekMode==='build')+'">Build to</button><button id="week-prep" aria-pressed="'+(weekMode==='prep')+'">Prep required</button></div><p>'+(weekMode==='build'?'Forecasted build-to amounts before carryover. Print this view for the team.':'Prep totals reflect confirmed carryover only. A dash means an amount is not yet confirmed.')+'</p><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+dateLabel(d).split(',')[0]+'<br>'+d.slice(5)+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+weekly(state,weekMode).map(r=>'<tr><th>'+r.name+' <small>'+r.unit+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'<tr><th>Sales (display)</th>'+dates.map(d=>'<td>'+money(state.sales[d])+'</td>').join('')+'<td>'+(dates.every(d=>state.sales[d]!==undefined)?money(dates.reduce((n,d)=>n+state.sales[d],0)):'—')+'</td></tr></tbody></table></div><div class="actions"><button id="print">Print week</button><button id="csv">Export weekly CSV</button></div></section>';
 }
 function importView(){
  let panel='<section><h2>Import forecast</h2><p>Choose a CSV exported from CrunchTime. Reports are processed only on this device. Use synthetic files during TEST.</p><label for="forecast-file">7-Day Pre-Production Summary</label><input id="forecast-file" type="file" accept=".csv,text/csv"'+disabled()+'><label for="sales-file">Optional sales forecast (display only)</label><input id="sales-file" type="file" accept=".csv,text/csv"'+disabled()+'><p><a href="./fixtures/forecast.csv" download>Download synthetic forecast</a> · <a href="./fixtures/replacement.csv" download>Replacement example</a> · <a href="./fixtures/sales.csv" download>Sales example</a> · <a href="./fixtures/next-week.csv" download>Next week example</a></p></section>';
@@ -56,7 +56,9 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
  case 'save-buffer':return persist(setBuffer(state,numInput($('buffer').value),$('buffer-current').checked?[state.activeDate]:[]),'Buffer saved',true);
  case 'backup':return download('prep-test-backup.json',JSON.stringify(store.backup(),null,2),'application/json');
  case 'recover':return store.recovery().then(v=>{if(!v)return tell('No recovery snapshot available',true);if(confirm('Restore the previous recovery snapshot?'))return persist(v.data,'Recovery restored',true)}).catch(e=>tell(e.message,true));
- case 'csv':return download('prep-week-'+state.activeWeek+'.csv',exportWeek(state),'text/csv');
+ case 'week-build':weekMode='build';return render();
+ case 'week-prep':weekMode='prep';return render();
+ case 'csv':return download('prep-week-'+state.activeWeek+'-'+weekMode+'.csv',exportWeek(state,weekMode),'text/csv');
  case 'print':return window.print();
  case 'check-update':return checkUpdate();
  case 'verify-update':return stageVerification();

@@ -111,9 +111,9 @@ const viewTests=[
  ['missing selected date rejected',()=>throws(()=>c.selectDay(fresh(),'2030-02-01'))],
  ['weekly row count',()=>assert.equal(c.weekly(fresh()).length,13)],
  ['weekly seven values',()=>assert.ok(c.weekly(fresh()).every(r=>r.values.length===7))],
- ['unknown weekly total stays blank',()=>assert.equal(c.weekly(fresh()).find(r=>r.id==='beef').total,null)],
+ ['unknown weekly total stays blank',()=>{assert.equal(c.weekly(fresh()).find(r=>r.id==='beef').total,null);const b=c.weekly(fresh(),'build').find(r=>r.id==='beef');assert.equal(b.values[0],3);assert.equal(b.values.length,7);assert.ok(b.total>21)}],
  ['wrap weekly total 14',()=>assert.equal(c.weekly(fresh()).find(r=>r.id==='wraps').total,14)],
- ['weekly CSV headers',()=>same(readCSV(c.exportWeek(fresh()))[0],['Item','Unit',...dates,'Total'])],
+ ['weekly CSV headers',()=>{same(readCSV(c.exportWeek(fresh()))[0],['Item','Unit',...dates,'Total']);const b=readCSV(c.exportWeek(fresh(),'build')).find(r=>r[0]==='Ground beef');assert.equal(b[2],'3');assert.ok(Number(b.at(-1))>21)}],
  ['weekly CSV row count',()=>assert.equal(readCSV(c.exportWeek(fresh())).length,14)],
  ['optional sales never changes quantities',()=>{let s=fresh(),n=c.applySales(s,parseSales(sales()),dates);same(n.days,s.days);same(c.calculate(n),c.calculate(s))}],
  ['sales replacement leaves other sales unchanged',()=>{let r=parseSales(sales()),s=c.applySales(fresh(),r,dates);r.days[start]=999;let n=c.applySales(s,r,[start]);assert.equal(n.sales[start],999);assert.equal(n.sales[dates[1]],1100)}]
