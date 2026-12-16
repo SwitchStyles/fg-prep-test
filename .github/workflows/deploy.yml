@@ -1,0 +1,56 @@
+name: Stamped Prep TEST Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stamped-prep-test
+  cancel-in-progress: false
+jobs:
+  regression:
+    uses: ./.github/workflows/regression.yml
+  deploy:
+    if: github.repository == 'SwitchStyles/fg-prep-test' && github.ref == 'refs/heads/main'
+    needs: [regression]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      actions: read
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: actions/configure-pages@v5
+      - run: node scripts/stamp.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+          name: github-pages-${{ github.run_attempt }}
+      - name: Confirm artifact available
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
+        run: |
+          for i in $(seq 1 15); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq ".artifacts[] | select(.name == \"$ARTIFACT_NAME\" and .expired == false) | .id" | grep -Eq "^[0-9]+$"; then exit 0; fi
+            sleep 4
+          done
+          exit 1
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - run: node scripts/verify-live.mjs
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-stamped-assets
+          path: _site/asset-manifest.json

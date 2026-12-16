@@ -1,0 +1,134 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import * as c from '../public/calculator.mjs';
+import {readCSV,parseForecast,parseSales} from '../public/import.mjs';
+import {encodeBackup,decodeBackup,parseBackup} from '../public/backup.mjs';
+import descriptor from '../public/module.mjs';
+import {DB_NAME} from '../public/storage.mjs';
+import {forecast,sales} from '../scripts/fixtures.mjs';
+const start='2030-01-07',dates=c.weekDates(start),report=parseForecast(forecast()),replacement=parseForecast(forecast(start,2)),fresh=()=>c.applyForecast(c.initial(),report,{mode:'new',dates}),replace=(s=fresh(),d=[dates[0]],r=replacement)=>c.applyForecast(s,r,{dates:d}),row=(s,id,date=start)=>c.rowsFor(s.days[date]).find(x=>x.id===id),withCarry=(s=fresh(),id='beef',n=0)=>c.changeCarry(s,start,id,n),complete=()=>{let s=fresh();for(const i of c.ITEMS){if(!i.fixed)s=c.changeCarry(s,start,i.id,0);s=c.setDone(s,start,i.id,true)}return c.finishDay(s,start,'2030-01-07T12:00:00Z')},throws=fn=>assert.throws(fn),same=(a,b)=>assert.deepEqual(a,b);
+const t=(group,name,fn)=>test(group+': '+name,fn);
+const parser=[
+ ['BOM and CRLF',()=>{same(parseForecast('\uFEFF'+forecast()).days,report.days);same(parseForecast(forecast()+'\r\n"Summarize by Action Date: Yes;\nFilter By: Category: Synthetic; "').days,report.days)}],
+ ['quoted comma',()=>same(readCSV('"a,b",c'),[['a,b','c']])],
+ ['escaped quote',()=>same(readCSV('"a""b",c'),[['a"b','c']])],
+ ['quoted newline',()=>same(readCSV('"a\nb",c'),[['a\nb','c']])],
+ ['blank lines',()=>same(readCSV('a,b\n\n c,d\n'),[['a','b'],[' c','d']])],
+ ['unclosed quote rejected',()=>throws(()=>readCSV('"a'))],
+ ['quote after content rejected',()=>throws(()=>readCSV('a"b'))],
+ ['characters after quote rejected',()=>throws(()=>readCSV('"a"x'))],
+ ['null rejected',()=>throws(()=>readCSV('a\0b'))],
+ ['missing metadata rejected',()=>throws(()=>parseForecast(forecast().split('\r\n').slice(1).join('\r\n')))],
+ ['wrong report rejected',()=>throws(()=>parseForecast(sales()))],
+ ['missing header rejected',()=>throws(()=>parseForecast(forecast().replace('Action Date','Date')))],
+ ['all 77 product/date records',()=>assert.equal(Object.values(report.days).flatMap(Object.keys).length,77)],
+ ['reordered ingredient rows retain date mapping',()=>{let a=forecast().split('\r\n');same(parseForecast([...a.slice(0,3),...a.slice(3).reverse()].join('\r\n')).days,report.days)}],
+ ['duplicate row rejected',()=>throws(()=>parseForecast(forecast()+'\r\n'+forecast().split('\r\n')[3]))],
+ ['missing row rejected',()=>throws(()=>parseForecast(forecast().split('\r\n').slice(0,-1).join('\r\n')))],
+ ['unknown product rejected',()=>throws(()=>parseForecast(forecast().replace('P00001','BAD')))],
+ ['wrong units rejected',()=>throws(()=>parseForecast(forecast().replace('"Pound"','"Case"')))],
+ ['negative rejected',()=>throws(()=>parseForecast(forecast().replace('"4.5"','"-4.5"')))],
+ ['missing numeric rejected',()=>throws(()=>parseForecast(forecast().replace('"4.5"','""')))],
+ ['nonconsecutive dates rejected',()=>throws(()=>parseForecast(forecast().replaceAll(dates[6],'2030-01-20')))],
+ ['sales seven dates and values',()=>{let r=parseSales(sales());same(Object.keys(r.days),dates);assert.equal(r.days[start],1000)}],
+ ['invalid sales week ending rejected',()=>throws(()=>parseSales(sales().replace('Week Ending\n'+dates[6],'Week Ending\n2030-01-20')))],
+ ['sales wrong row rejected',()=>throws(()=>parseSales(sales().replace('Total Forecasted Sales','Other')))]
+];parser.forEach(([n,f])=>t('import',n,f));
+const expected={bacon:10,cheese:2,peppers:2,beef:3,dogs:20,jalapenos:2,lettuce:7,mushrooms:2,onions:2,potatoAM:3,tomatoes:2,potatoPM:1,wraps:2};
+for(const [id,n] of Object.entries(expected))t('calculation',id+' audited build-to',()=>assert.ok(Math.abs(row(fresh(),id).build-n)<1e-9));
+const calculations=[
+ ['bacon zero carryover',()=>assert.equal(row(fresh(),'bacon').prep,10)],
+ ['wraps always zero',()=>assert.equal(row(fresh(),'wraps').prep,2)],
+ ['blank is not zero',()=>assert.equal(row(fresh(),'beef').prep,null)],
+ ['confirmed zero yields round up',()=>assert.equal(row(withCarry(),'beef').prep,3)],
+ ['fractional carry before rounding',()=>assert.equal(row(withCarry(fresh(),'beef',1.25),'beef').prep,2)],
+ ['large carry clamps zero',()=>assert.equal(row(withCarry(fresh(),'beef',8),'beef').prep,0)],
+ ['one case at 17.34 pounds',()=>{let s=fresh();s.days[start].quantities.P00003=17.34;assert.equal(row(s,'beef').build,2)}],
+ ['configurable zero-case buffer',()=>assert.equal(row(c.setBuffer(fresh(),0,[start]),'beef').build,2)],
+ ['fractional buffer',()=>assert.equal(row(c.setBuffer(fresh(),.5,[start]),'beef').build,2.5)],
+ ['small potato forecast clamps PM',()=>{let s=fresh();s.days[start].quantities.P00012=20;assert.equal(row(s,'potatoPM').build,0);assert.equal(row(s,'potatoAM').build,.4)}],
+ ['zero potato forecast',()=>{let s=fresh();s.days[start].quantities.P00012=0;assert.equal(row(s,'potatoAM').build+row(s,'potatoPM').build,0)}],
+ ['split conserves raw bags',()=>{let s=fresh();s.days[start].quantities.P00012=997;assert.ok(Math.abs(row(s,'potatoAM').build+row(s,'potatoPM').build-997/50)<1e-9)}],
+ ['roundup avoids floating-point noise',()=>assert.equal(c.ceil(6.300000000000001/3.15),2)],
+ ['negative carry rejected',()=>throws(()=>withCarry(fresh(),'beef',-1))],
+ ['excluded manual items absent',()=>assert.ok(!c.ITEMS.some(i=>/pickle|mayo|cherr|straw|banana|coffee/i.test(i.name)))]
+];calculations.forEach(([n,f])=>t('calculation',n,f));
+const selection=[
+ ['new week has seven days',()=>same(Object.keys(fresh().days),dates)],
+ ['new week requires all dates',()=>throws(()=>c.applyForecast(c.initial(),report,{mode:'new',dates:[start]}))],
+ ['new week cannot overlap',()=>throws(()=>c.applyForecast(fresh(),report,{mode:'new',dates}))],
+ ['one date changed only',()=>{let s=fresh(),n=replace(s);for(const d of dates.slice(1))same(n.days[d],s.days[d]);same(n.days[start].quantities,replacement.days[start])}],
+ ['multi-date changes only two',()=>{let s=fresh(),n=replace(s,[dates[1],dates[4]]);for(const d of dates.filter(d=>![dates[1],dates[4]].includes(d)))same(n.days[d],s.days[d])}],
+ ['no dates rejected',()=>throws(()=>replace(fresh(),[]))],
+ ['duplicates rejected',()=>throws(()=>replace(fresh(),[start,start]))],
+ ['out of window rejected',()=>throws(()=>replace(fresh(),['2030-01-30']))],
+ ['non-existing date rejected',()=>throws(()=>replace(c.initial()))],
+ ['report from other store rejected',()=>throws(()=>replace(fresh(),[start],parseForecast(forecast(start,1,'SYNTHETIC OTHER'))))],
+ ['same quantities rejected',()=>throws(()=>replace(fresh(),[start],report))],
+ ['carryover preserved',()=>assert.equal(row(replace(withCarry(fresh(),'beef',1.25)),'beef').onHand,1.25)],
+ ['other date buffer unchanged',()=>assert.equal(replace(c.setBuffer(fresh(),3,[dates[1]])).days[dates[1]].buffer,3)],
+ ['replacement retains prior snapshot',()=>same(replace().forecastHistory[0].previous,fresh().days[start])],
+ ['replacement resets done',()=>assert.equal(replace(c.setDone(fresh(),start,'bacon',true)).days[start].done.bacon,false)],
+ ['completed replacement blocked',()=>throws(()=>replace(complete()))],
+ ['explicit completed reopen preserves snapshot',()=>{let s=complete(),n=c.applyForecast(s,replacement,{dates:[start],reopen:[start]});assert.equal(n.days[start].completed,false);same(n.prepHistory.at(-1).day,s.days[start])}],
+ ['next week preserves existing dates',()=>{let s=fresh(),r=parseForecast(forecast('2030-01-14')),n=c.applyForecast(s,r,{mode:'new',dates:c.weekDates(r.start)});for(const d of dates)same(n.days[d],s.days[d]);assert.equal(n.weeks.length,2)}],
+ ['US civil date conversion',()=>assert.equal(c.dateKey('1/7/2030'),start)],
+ ['invalid calendar day rejected',()=>throws(()=>c.dateKey('02/30/2030'))],
+ ['leap day handles rollover',()=>assert.equal(c.nextDate('2028-02-28'),'2028-02-29')],
+ ['week crosses year boundary',()=>assert.equal(c.weekDates('2030-12-29')[6],'2031-01-04')]
+];selection.forEach(([n,f])=>t('selection',n,f));
+const stateTests=[
+ ['initial validates',()=>same(c.validate(c.initial()),c.initial())],
+ ['state is clone',()=>{let s=fresh(),n=c.validate(s);n.days[start].buffer=9;assert.equal(s.days[start].buffer,1)}],
+ ['backup envelope roundtrip',()=>same(decodeBackup(encodeBackup(fresh())),fresh())],
+ ['JSON backup roundtrip',()=>same(parseBackup(JSON.stringify(encodeBackup(complete()))),complete())],
+ ['foreign module rejected',()=>throws(()=>decodeBackup({...encodeBackup(fresh()),module:'inventory'}))],
+ ['future schema rejected',()=>throws(()=>decodeBackup({...encodeBackup(fresh()),schema:2}))],
+ ['bad format rejected',()=>throws(()=>decodeBackup({...encodeBackup(fresh()),format:'other'}))],
+ ['unexpected backup keys rejected',()=>throws(()=>decodeBackup({...encodeBackup(fresh()),extra:true}))],
+ ['malformed JSON rejected',()=>throws(()=>parseBackup('{'))],
+ ['negative archived quantity rejected',()=>{let s=replace();s.forecastHistory[0].previous.quantities.P00003=-1;throws(()=>c.validate(s))}],
+ ['fixed bacon tampering rejected',()=>{let s=fresh();s.days[start].onHand.bacon=1;throws(()=>c.validate(s))}],
+ ['fixed wraps tampering rejected',()=>throws(()=>c.changeCarry(fresh(),start,'wraps',1))],
+ ['unfinished day cannot complete',()=>throws(()=>c.finishDay(fresh(),start))],
+ ['blank item cannot complete',()=>throws(()=>c.setDone(fresh(),start,'beef',true))],
+ ['completed flag stored',()=>assert.equal(complete().days[start].completed,true)],
+ ['completion history records day',()=>{let s=complete();same(s.prepHistory[0].day,s.days[start])}],
+ ['completed carryover immutable',()=>throws(()=>c.changeCarry(complete(),start,'beef',1))],
+ ['completed buffer immutable',()=>throws(()=>c.setBuffer(complete(),2,[start]))],
+ ['reopen preserves prior record',()=>{let s=complete(),n=c.reopenDay(s,start);same(n.prepHistory.at(-1).day,s.days[start]);assert.equal(n.days[start].completed,false)}],
+ ['unknown theme rejected',()=>throws(()=>c.setTheme(fresh(),'neon'))],
+ ['theme persists in backup',()=>assert.equal(decodeBackup(encodeBackup(c.setTheme(fresh(),'dark'))).theme,'dark')],
+ ['missing store rejected',()=>throws(()=>c.validate({...fresh(),store:null}))]
+];stateTests.forEach(([n,f])=>t('state',n,f));
+const viewTests=[
+ ['empty active calculation',()=>same(c.calculate(c.initial()),[])],
+ ['daily rows count 13',()=>assert.equal(c.calculate(fresh()).length,13)],
+ ['selection changes active date',()=>assert.equal(c.selectDay(fresh(),dates[5]).activeDate,dates[5])],
+ ['missing selected date rejected',()=>throws(()=>c.selectDay(fresh(),'2030-02-01'))],
+ ['weekly row count',()=>assert.equal(c.weekly(fresh()).length,13)],
+ ['weekly seven values',()=>assert.ok(c.weekly(fresh()).every(r=>r.values.length===7))],
+ ['unknown weekly total stays blank',()=>assert.equal(c.weekly(fresh()).find(r=>r.id==='beef').total,null)],
+ ['wrap weekly total 14',()=>assert.equal(c.weekly(fresh()).find(r=>r.id==='wraps').total,14)],
+ ['weekly CSV headers',()=>same(readCSV(c.exportWeek(fresh()))[0],['Item','Unit',...dates,'Total'])],
+ ['weekly CSV row count',()=>assert.equal(readCSV(c.exportWeek(fresh())).length,14)],
+ ['optional sales never changes quantities',()=>{let s=fresh(),n=c.applySales(s,parseSales(sales()),dates);same(n.days,s.days);same(c.calculate(n),c.calculate(s))}],
+ ['sales replacement leaves other sales unchanged',()=>{let r=parseSales(sales()),s=c.applySales(fresh(),r,dates);r.days[start]=999;let n=c.applySales(s,r,[start]);assert.equal(n.sales[start],999);assert.equal(n.sales[dates[1]],1100)}]
+];viewTests.forEach(([n,f])=>t('view',n,f));
+const contractTests=[
+ ['native descriptor identity',()=>same([descriptor.id,descriptor.version,descriptor.contract],['prep','1.0.0',1])],
+ ['native required capabilities',()=>same(descriptor.capabilities,['offline','backup','calculate'])],
+ ['native schema versions',()=>same([descriptor.storageSchema,descriptor.backupSchema],[1,1])],
+ ['standalone namespace separate',()=>{assert.equal(DB_NAME,'fg-standalone-test-module-prep');assert.notEqual(DB_NAME,'fg-suite-test-module-prep')}],
+ ['PWA relative directory scope',()=>{let m=JSON.parse(readFileSync('public/manifest.webmanifest'));same([m.id,m.scope,m.start_url,m.display],['./','./','./','standalone'])}],
+ ['PWA local PNG icons',()=>{let m=JSON.parse(readFileSync('public/manifest.webmanifest'));for(const i of m.icons){let b=readFileSync('public/'+i.src);assert.equal(b.readUInt32BE(16),parseInt(i.sizes));assert.equal(b.readUInt32BE(20),parseInt(i.sizes))}}],
+ ['synthetic fixture store clearly labelled',()=>assert.ok(parseForecast(readFileSync('public/fixtures/forecast.csv','utf8')).store.startsWith('SYNTHETIC'))],
+ ['fixture exactly reproducible',()=>assert.equal(readFileSync('public/fixtures/forecast.csv','utf8'),forecast())],
+ ['build stamp generator and asset integrity',()=>{execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'unit-test-stamp'}});let m=JSON.parse(readFileSync('_site/asset-manifest.json'));assert.equal(m.sha,'unit-test-stamp');for(const a of m.assets)assert.equal(createHash('sha256').update(readFileSync('_site/'+a.path)).digest('hex'),a.sha256)}],
+ ['worker stamp and isolated cache',()=>{let w=readFileSync('_site/sw.js','utf8');assert.match(w,/unit-test-stamp/);assert.match(w,/fg-prep-test-assets-/);assert.doesNotMatch(w,/__ASSETS__|__BUILD_SHA__/)}],
+ ['deploy only exact TEST repo and main',()=>{let w=readFileSync('.github/workflows/deploy.yml','utf8');assert.match(w,/SwitchStyles\/fg-prep-test/);assert.match(w,/refs\/heads\/main/);assert.match(w,/needs: \[regression\]/)}],
+ ['no real workbooks or production paths in deploy assets',()=>{let m=JSON.parse(readFileSync('_site/asset-manifest.json'));assert.ok(m.assets.every(a=>!(/\.xlsx|\.docx|production|upstream/i.test(a.path))));assert.ok(existsSync('public/fixtures/sales.csv'))}]
+];contractTests.forEach(([n,f])=>t('contract',n,f));
