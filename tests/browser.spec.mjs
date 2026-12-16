@@ -66,3 +66,81 @@ test('Clear field restores zero and resets only altered completion',async({page:
 test('Blank completion remains independent and completed days lock zero actions',async({page:p})=>{await init(p);for(const i of ITEMS)await done(p,i.id);await expect(p.locator('#completion-count')).toHaveText('13 of 13 items complete');await p.locator('#finish').click();await expect(status(p)).toHaveText('Day completed and saved');await p.reload();await expect(p.locator('#carry-beef')).toHaveValue('');await expect(p.locator('[data-prep=beef]')).toHaveText('3');await expect(p.locator('[data-zero=beef]')).toBeDisabled();await expect(p.locator('[data-done=beef]')).toBeDisabled();await nav(p,'History');await p.locator('summary').filter({hasText:'completed'}).click();await expect(p.locator('details[open]')).toContainText('0 (assumed)')});
 test('Pending rapid edits survive immediate navigation and backup',async({page:p})=>{await init(p);await p.locator('#carry-cheese').fill('1');await p.locator('#carry-beef').fill('2');await p.locator('#carry-dogs').fill('3');await nav(p,'Settings');const d=p.waitForEvent('download');await p.locator('#backup').click();const data=JSON.parse(readFileSync(await (await d).path(),'utf8')).data.days[start];expect([data.onHand.cheese,data.onHand.beef,data.onHand.dogs]).toEqual([1,2,3]);await nav(p,'Daily');await expect(p.locator('#carry-dogs')).toHaveValue('3')});
 test('Keyboard completion mode provides access without polluting normal entry order',async({page:p})=>{await init(p);await p.locator('#completion-mode').click();await expect(p.locator('[data-done=bacon]')).toBeFocused();await p.keyboard.press('Space');await expect(p.locator('[data-done=bacon]')).toBeChecked();await p.keyboard.press('Tab');await expect(p.locator('[data-done=cheese]')).toBeFocused();await p.keyboard.press('Tab');await expect(p.locator('[data-zero=cheese]')).toBeFocused();await p.keyboard.press('Enter');await expect(p.locator('#carry-cheese')).toHaveValue('0');await p.locator('#carry-cheese').focus();await p.keyboard.press('Tab');await expect(p.locator('#carry-peppers')).toBeFocused();await expect(p.locator('[data-done=cheese]')).not.toBeChecked()});
+
+// 12 Revision 4 visual, navigation, viewport and persistence scenarios.
+const contextStrip=p=>p.locator('#entry-context');
+async function shrinkKeyboard(p,id,height=430){
+ await p.locator('#carry-'+id).focus();
+ await p.setViewportSize({width:390,height});
+ await expect(contextStrip(p)).toBeVisible();
+ await expect(p.locator('#bottomNav')).toBeHidden();
+}
+async function visibleWithKeyboard(p,id,includeNext){
+ await expect.poll(()=>p.evaluate(({id,includeNext})=>{
+  const vv=window.visualViewport,top=(vv?.offsetTop??0)+document.querySelector('#entry-context').getBoundingClientRect().height,bottom=(vv?.offsetTop??0)+(vv?.height??innerHeight);
+  const input=document.querySelector('#carry-'+id),title=input.closest('.item').querySelector('h3'),rects=[input.getBoundingClientRect(),title.getBoundingClientRect()];
+  if(includeNext)rects.push(document.querySelector('[data-item="'+includeNext+'"] h3').getBoundingClientRect());
+  return rects.every(r=>r.top>=top-2&&r.bottom<=bottom+2)&&document.activeElement===input;
+ },{id,includeNext})).toBeTruthy();
+}
+test('Revision 4 numeric and select inputs are at least 16px and manual zoom stays enabled',async({page:p})=>{
+ await init(p);
+ expect(await p.locator('input[type=number],select').evaluateAll(els=>els.every(el=>parseFloat(getComputedStyle(el).fontSize)>=16))).toBeTruthy();
+ const meta=await p.locator('meta[name=viewport]').getAttribute('content');expect(meta).not.toMatch(/user-scalable\s*=\s*no|maximum-scale\s*=\s*1(?:[, ]|$)/i);
+ await nav(p,'Settings');expect(await p.locator('#buffer,#theme').evaluateAll(els=>els.every(el=>parseFloat(getComputedStyle(el).fontSize)>=16))).toBeTruthy();
+});
+test('Revision 4 bottom tabs show icon plus label, preserve navigation and active tab',async({page:p})=>{
+ await init(p);const n=p.locator('#bottomNav');await expect(n.locator('button')).toHaveCount(5);await expect(n.locator('button svg')).toHaveCount(5);
+ expect(await n.evaluate(el=>getComputedStyle(el).position)).toBe('fixed');
+ for(const [label,heading] of [['Week','Weekly build-to'],['Import','Import forecast'],['History','Prep history'],['Settings','Settings'],['Daily','Daily prep']]){
+  await nav(p,label);await expect(n.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-current','page');await expect(n.locator('[aria-current=page]')).toHaveCount(1);await expect(p.locator('#app h2').first()).toHaveText(heading);
+ }
+});
+test('Revision 4 corner appearance toggle persists and preserves entries and completion',async({page:p})=>{
+ await p.emulateMedia({colorScheme:'light'});await init(p);await carry(p,'beef',1.25);await done(p,'beef');
+ const toggle=p.locator('#themeToggle');await expect(toggle).toHaveAccessibleName('Switch to dark mode');const geometry=await toggle.evaluate(el=>({r:el.getBoundingClientRect().right,w:el.getBoundingClientRect().width,header:el.closest('header').getBoundingClientRect().right}));expect(geometry.w).toBeGreaterThanOrEqual(44);expect(geometry.header-geometry.r).toBeLessThan(28);
+ await toggle.click();await expect(status(p)).toHaveText('Appearance saved');await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(toggle).toHaveAccessibleName('Switch to light mode');await p.reload();await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=beef]')).toBeChecked();
+});
+test('Revision 4 system appearance remains selectable and corner toggle follows resolved theme',async({page:p})=>{
+ await load(p);await nav(p,'Settings');await p.emulateMedia({colorScheme:'dark'});await p.locator('#theme').selectOption('system');await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(p.locator('#themeToggle')).toHaveAccessibleName('Switch to light mode');
+ await p.emulateMedia({colorScheme:'light'});await expect(p.locator('html')).toHaveAttribute('data-theme','light');await expect(p.locator('#themeToggle')).toHaveAccessibleName('Switch to dark mode');await p.locator('#themeToggle').click();await expect(p.locator('#theme')).toHaveValue('dark');await expect(p.locator('html')).toHaveAttribute('data-theme','dark');
+});
+test('Revision 4 reduced viewport hides bottom navigation and restores it on blur',async({page:p})=>{
+ await init(p);await expect(p.locator('#bottomNav')).toBeVisible();await shrinkKeyboard(p,'beef');await expect(p.locator('#entry-current')).toHaveText('Ground beef');await expect(p.locator('#entry-next')).toHaveText('Hot dogs');
+ await p.locator('#carry-beef').blur();await expect(contextStrip(p)).toBeHidden();await expect(p.locator('#bottomNav')).toBeVisible();await p.setViewportSize({width:390,height:844});await nav(p,'Week');await expect(p.locator('#app h2')).toHaveText('Weekly build-to');
+});
+test('Revision 4 current and next names follow forward and backward focus including last editable item',async({page:p})=>{
+ await init(p);await shrinkKeyboard(p,'cheese');const items=ITEMS.filter(i=>!i.fixed);
+ for(let i=0;i<items.length;i++){const id=items[i].id;await expect(p.locator('#carry-'+id)).toBeFocused();await expect(p.locator('#entry-current')).toHaveText(items[i].name);await expect(p.locator('#entry-next')).toHaveText(items[i+1]?.name??'End of prep entries');if(i<items.length-1)await p.keyboard.press('Tab')}
+ for(let i=items.length-2;i>=0;i--){await p.keyboard.press('Shift+Tab');await expect(p.locator('#carry-'+items[i].id)).toBeFocused();await expect(p.locator('#entry-current')).toHaveText(items[i].name)}
+});
+test('Revision 4 focused item name and numeric field remain visible above reduced viewport edge',async({page:p})=>{
+ await init(p);await shrinkKeyboard(p,'beef',360);await visibleWithKeyboard(p,'beef');await p.keyboard.press('Enter');await visibleWithKeyboard(p,'dogs');await p.keyboard.press('Shift+Enter');await visibleWithKeyboard(p,'beef');await p.locator('#carry-potatoPM').focus();await visibleWithKeyboard(p,'potatoPM');
+});
+test('Revision 4 next card heading also visible when the reduced viewport can fit it',async({page:p})=>{
+ await init(p);await shrinkKeyboard(p,'beef',520);await visibleWithKeyboard(p,'beef','dogs');await p.keyboard.press('Tab');await visibleWithKeyboard(p,'dogs','jalapenos');await expect(p.locator('#entry-current')).toHaveText('Hot dogs');
+});
+test('Revision 4 typing in keyboard viewport retains input node and settled scroll position',async({page:p})=>{
+ await init(p);await shrinkKeyboard(p,'beef');await visibleWithKeyboard(p,'beef');await p.waitForTimeout(350);
+ const field=p.locator('#carry-beef');await field.evaluate(el=>{window.r4Input=el;window.r4Scroll=scrollY});await p.keyboard.type('1.25');await expect(status(p)).toHaveText('Carryover saved');await expect(field).toHaveValue('1.25');await expect(field).toBeFocused();await expect(p.locator('[data-prep=beef]')).toHaveText('2');expect(await field.evaluate(el=>el===window.r4Input&&Math.abs(scrollY-window.r4Scroll)<=2)).toBeTruthy();
+});
+test('Revision 4 narrow and desktop widths have no horizontal overflow and footer controls clear bottom tabs',async({page:p})=>{
+ await p.setViewportSize({width:320,height:568});await init(p);
+ for(const width of [320,390,1024]){
+  await p.setViewportSize({width,height:width===1024?768:568});
+  expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await p.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  expect(await p.evaluate(()=>document.querySelector('#completion-mode').getBoundingClientRect().bottom<=document.querySelector('#bottomNav').getBoundingClientRect().top)).toBeTruthy();
+  expect(await p.locator('#bottomNav button').evaluateAll(els=>els.every(e=>e.getBoundingClientRect().height>=44))).toBeTruthy();
+ }
+});
+test('Revision 4 offline keyboard entry and theme preserve local data after reload',async({page:p,request})=>{
+ await init(p);await worker(p);await p.emulateMedia({colorScheme:'light'});await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');await control(request,'offline=1');
+ await shrinkKeyboard(p,'beef');await p.locator('#carry-beef').fill('1.25');await p.keyboard.press('Enter');await expect(p.locator('#carry-dogs')).toBeFocused();await p.locator('#carry-dogs').fill('4');await expect(status(p)).toHaveText('Carryover saved');
+ await p.setViewportSize({width:390,height:844});await p.reload();await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('#carry-dogs')).toHaveValue('4');await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(p.locator('#bottomNav')).toBeVisible();
+});
+test('Revision 4 stamped update keeps explicit and blank carryover completion and selected appearance',async({page:p,request})=>{
+ test.setTimeout(90000);await init(p);await worker(p);await carry(p,'beef',1.25);await done(p,'cheese');await p.emulateMedia({colorScheme:'light'});await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');
+ await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 4');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
+ await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('#carry-cheese')).toHaveValue('');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(p.locator('#bottomNav')).toBeVisible();await nav(p,'Settings');await expect(p.locator('#build-sha')).toHaveText('browser-test-r4');
+});
