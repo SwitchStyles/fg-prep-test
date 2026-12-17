@@ -72,3 +72,5 @@ body.report-open{overflow:hidden}
 .af-banner p{margin-bottom:0}
 .af-banner strong{color:var(--text);letter-spacing:.01em}
 [data-af-item] input{min-width:0;width:100%}
+
+.af-import-error{border:1px solid var(--red);border-radius:10px;padding:10px;font-weight:650;overflow-wrap:anywhere}

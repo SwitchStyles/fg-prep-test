@@ -1,4 +1,4 @@
-export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.2.0',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Revision 1: isolated afternoon candidate drafts, reviewed XLSX/CSV imports, preserved morning contract. Operational mapping not certified.'});
+export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.2.0',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Revision 2: isolated synthetic practice workspace, reviewed XLSX/CSV imports, preserved store identity and morning contract. Operational mapping not certified.'});
 // Presentation only; canonical calculator units, quantities and exports remain unchanged.
 export const PREP_LABELS=Object.freeze(Object.fromEntries([
  ['bacon','Sheets',''],
@@ -352,7 +352,7 @@ export function afternoonReport(s,d,kind='daily'){
  const dates=weekDates(d),daily=kind==='daily';if(!daily&&kind!=='weekly')afFail('Invalid draft report');
  const data=daily?afternoonRows(s,d):afternoonWeek(s,d,'build');
  if(!data.some(r=>daily?r.prep!==null:r.values.some(v=>v!==null)))afFail('No draft forecast available');
- const warning='UNCERTIFIED TEST ONLY - NOT FOR OPERATIONAL PREP';
+ const warning=s.store===AFTERNOON_SYNTHETIC_STORE?'UNCERTIFIED TEST ONLY - SYNTHETIC DATA - NOT FOR OPERATIONAL PREP':'UNCERTIFIED TEST ONLY - NOT FOR OPERATIONAL PREP';
  return daily?{kind:'daily',width:612,height:792,date:d,title:'TEST DRAFT - AFTERNOON PREP',subtitle:displayDate(d)+' 4 PM to '+displayDate(nextDate(d))+' 4 PM',filename:'TEST-DRAFT-Afternoon-Prep-'+d+'.pdf',headers:['Product','On hand','Draft prep','Unit'],rows:data.map(r=>[r.name,reportNumber(r.onHand??0),reportNumber(r.prep),r.unit]),notes:[warning,'Bacon: morning of '+d+'; dash = unavailable.']}:
  {kind:'weekly',width:792,height:612,dates,title:'TEST DRAFT - 7-DAY AFTERNOON PLAN',subtitle:displayDate(d)+' – '+displayDate(dates[6])+' · 4 PM prep dates',filename:'TEST-DRAFT-Afternoon-Prep-'+d+'-to-'+dates[6]+'.pdf',headers:['Product / Unit',...dates.map(shortDate),'Total'],rows:data.map(r=>[r.name+' · '+r.unit,...r.values.map(reportNumber),reportNumber(r.total??r.values.reduce((a,b)=>a+(b??0),0))+(r.total===null?'*':'')]),notes:[warning,'Bacon: same-date morning. — = unavailable; * partial total only.']};
 }
@@ -360,11 +360,61 @@ export function saveAfternoonSnapshot(s,d,at=new Date().toISOString()){s=validat
 export const afternoonBackup=s=>({format:'fg-prep-afternoon-draft',schema:1,data:validateAfternoon(s)});
 export function restoreAfternoonBackup(v){if(!afExact(v,['format','schema','data'])||v.format!=='fg-prep-afternoon-draft'||v.schema!==1)afFail('Incompatible afternoon draft backup');return validateAfternoon(v.data)}
 export const AFTERNOON_DB='fg-standalone-test-module-prep-afternoon';
-export async function openAfternoonStorage(){
- const db=await new Promise((resolve,reject)=>{const r=indexedDB.open(AFTERNOON_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Afternoon storage blocked'))});
+export const AFTERNOON_SYNTHETIC_STORE='SYNTHETIC-DEMO TEST STORE';
+export const AFTERNOON_DEMO_DB=AFTERNOON_DB+'-synthetic';
+export const AFTERNOON_REAL_DB=AFTERNOON_DB+'-store';
+const afWorkspaceValid=w=>{if(w!=='store'&&w!=='demo')afFail('Invalid afternoon workspace');return w};
+// R1 synthetic records are retained in their original database, not copied or overwritten.
+// A real-store namespace is only needed if R1 already used the original for synthetic data.
+export function afternoonWorkspaceDB(workspace,legacyStore){
+ afWorkspaceValid(workspace);
+ return legacyStore===AFTERNOON_SYNTHETIC_STORE?(workspace==='demo'?AFTERNOON_DB:AFTERNOON_REAL_DB):(workspace==='demo'?AFTERNOON_DEMO_DB:AFTERNOON_DB);
+}
+export function assertAfternoonWorkspaceStore(workspace,identity,morningStore=null){
+ afWorkspaceValid(workspace);
+ if(identity===null)return;
+ if(workspace==='demo'){
+  if(identity!==AFTERNOON_SYNTHETIC_STORE)afFail('Synthetic workspace accepts only synthetic practice reports. Switch to store drafts for store reports.');
+ }else{
+  if(identity===AFTERNOON_SYNTHETIC_STORE)afFail('Synthetic report: switch to Synthetic testing workspace before importing.');
+  if(morningStore&&identity!==morningStore)afFail('Report store does not match morning calculator');
+ }
+}
+export function reviewAfternoonWorkspaceImport(workspace,state,reports,morningStore=null,at){
+ assertAfternoonWorkspaceStore(workspace,state.store,morningStore);
+ for(const r of reports)assertAfternoonWorkspaceStore(workspace,r.store,morningStore);
+ return reviewAfternoonImport(state,reports,at);
+}
+export function afternoonWorkspaceBackup(workspace,state){
+ assertAfternoonWorkspaceStore(workspace,state.store);
+ const b=afternoonBackup(state);
+ return workspace==='demo'?{...b,format:'fg-prep-afternoon-synthetic-draft'}:b;
+}
+export function restoreAfternoonWorkspaceBackup(workspace,backup,currentStore=null,morningStore=null){
+ afWorkspaceValid(workspace);
+ const syntheticFormat=backup?.format==='fg-prep-afternoon-synthetic-draft';
+ if(syntheticFormat&&workspace!=='demo')afFail('Synthetic backup belongs to the synthetic testing workspace');
+ const next=restoreAfternoonBackup(syntheticFormat?{...backup,format:'fg-prep-afternoon-draft'}:backup);
+ if(workspace==='demo'&&!syntheticFormat&&next.store!==AFTERNOON_SYNTHETIC_STORE)afFail('Store backup cannot be restored into the synthetic workspace');
+ assertAfternoonWorkspaceStore(workspace,next.store,morningStore);
+ if(currentStore&&next.store&&currentStore!==next.store)afFail('Backup store mismatch');
+ return workspace==='demo'&&next.store===null?{...next,store:AFTERNOON_SYNTHETIC_STORE}:next;
+}
+export async function openAfternoonStorage(workspace='store'){
+ afWorkspaceValid(workspace);
+ const legacy=await openAfternoonDB(AFTERNOON_DB);
+ const name=afternoonWorkspaceDB(workspace,legacy.data.store);
+ const selected=name===AFTERNOON_DB?legacy:(legacy.close(),await openAfternoonDB(name,workspace));
+ try{assertAfternoonWorkspaceStore(workspace,selected.data.store)}catch(e){selected.close();throw e}
+ // Always keep demo identity on writes, including restoring an R1 empty recovery.
+ const normalize=next=>{const n=validateAfternoon(next);assertAfternoonWorkspaceStore(workspace,n.store);return workspace==='demo'&&n.store===null?{...n,store:AFTERNOON_SYNTHETIC_STORE}:n};
+ return {get data(){return normalize(selected.data)},get revision(){return selected.revision},get workspace(){return workspace},get name(){return name},save(next,recover=false){return selected.save(normalize(next),recover)},async recovery(){const r=await selected.recovery();return r?normalize(r):null},close(){selected.close()}};
+}
+async function openAfternoonDB(name,workspace='store'){
+ const db=await new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Afternoon storage blocked'))});
  db.onversionchange=()=>db.close();
  const read=k=>new Promise((resolve,reject)=>{const r=db.transaction('records').objectStore('records').get(k);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
- let current=await read('state')??{rev:0,data:initialAfternoon()};validateAfternoon(current.data);
+ let current=await read('state')??{rev:0,data:{...initialAfternoon(),store:workspace==='demo'?AFTERNOON_SYNTHETIC_STORE:null}};validateAfternoon(current.data);
  let pending=false;
  return {get data(){return validateAfternoon(current.data)},get revision(){return current.rev},async save(next,recover=false){
   if(pending)afFail('Afternoon save already pending');next=validateAfternoon(next);pending=true;
@@ -379,7 +429,7 @@ export async function openAfternoonStorage(){
 // Explicitly synthetic overlapping CSV demo reports, never store data.
 export function afternoonDemoCSV(offset=0){
  if(![0,1].includes(offset))afFail('Invalid demo');
- const rows=[['SYNTHETIC-DEMO TEST STORE','7-Day Pre-Production Summary','2030-01-01T12:00:00'],['Action Date','Action Daypart','Product Number','Product Name','Quantity','Inv. Unit','Special Instruction','Time (Hours)']];
+ const rows=[[AFTERNOON_SYNTHETIC_STORE,'7-Day Pre-Production Summary','2030-01-01T12:00:00'],['Action Date','Action Daypart','Product Number','Product Name','Quantity','Inv. Unit','Special Instruction','Time (Hours)']];
  for(let i=offset;i<offset+7;i++)for(const [a,factor] of [['Morning',2],['Lunch',3]])for(let j=0;j<PRODUCTS.length;j++){const p=PRODUCTS[j];rows.push([nextDate('2030-01-07',i),a,p.id,p.name,((i+1)*(j+1)*factor/10).toFixed(2),p.unit,'7-Day Report','0.50'])}
  return rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n';
 }

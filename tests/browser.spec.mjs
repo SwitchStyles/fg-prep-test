@@ -141,7 +141,7 @@ test('Revision 4 offline keyboard entry and theme preserve local data after relo
 });
 test('Revision 4 stamped update keeps explicit and blank carryover completion and selected appearance',async({page:p,request})=>{
  test.setTimeout(90000);await init(p);await worker(p);await carry(p,'beef',1.25);await done(p,'cheese');await p.emulateMedia({colorScheme:'light'});await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');
- await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.2.0 TEST Revision 1');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
+ await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.2.0 TEST Revision 2');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
  await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('#carry-cheese')).toHaveValue('');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(p.locator('#bottomNav')).toBeVisible();await nav(p,'Settings');await expect(p.locator('#build-sha')).toHaveText('browser-test-r4');
 });
 
@@ -267,7 +267,7 @@ test('Revision 6 overlap import, calendar and saved carryover work offline',asyn
  await init(p);await worker(p);await control(request,'offline=1');await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.5);await p.reload();await expect(status(p)).toHaveText('Saved locally');await expect(p.locator('#carry-beef')).toHaveValue('1.5');await expect(p.locator('#week-select option')).toHaveCount(2);
 });
 test('Revision 6 actual synthetic rollback to frozen R5 build and re-upgrade preserves overlaps and data',async({page:p,request})=>{
- test.setTimeout(90000);await init(p);await worker(p);await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.25);await done(p,'cheese');await nav(p,'Settings');await control(request,'build=rollback-r5&rollback=1');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('#week-select option')).toHaveCount(2);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 5');await expect(p.locator('#build-sha')).toHaveText('rollback-r5');await control(request,'build=restored-r7');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.2.0 TEST Revision 1');await expect(p.locator('#build-sha')).toHaveText('restored-r7');
+ test.setTimeout(90000);await init(p);await worker(p);await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.25);await done(p,'cheese');await nav(p,'Settings');await control(request,'build=rollback-r5&rollback=1');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('#week-select option')).toHaveCount(2);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 5');await expect(p.locator('#build-sha')).toHaveText('rollback-r5');await control(request,'build=restored-r7');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.2.0 TEST Revision 2');await expect(p.locator('#build-sha')).toHaveText('restored-r7');
 });
 
 // Revision 7: four additional scenarios across all three browser engines.
@@ -295,7 +295,7 @@ test('Revision 7 all 13 daily headers show approved units and references with un
   await expect(p.locator('[data-build="'+id+'"]')).toHaveText(String(n));
   await expect(p.locator('[data-prep="'+id+'"]')).toHaveText(String(n));
  }
- await expect(p.locator('.brand small')).toHaveText('v1.2.0 TEST · Revision 1');
+ await expect(p.locator('.brand small')).toHaveText('v1.2.0 TEST · Revision 2');
 });
 test('Revision 7 unit references fit beside item names in light and dark themes at narrow, phone and desktop widths',async({page:p})=>{
  await p.emulateMedia({colorScheme:'light'});await init(p);
@@ -361,7 +361,7 @@ test('Baseline supplement: lowercase cambro header survives appearance change',a
  await init(p);await expect(p.locator('[data-item=beef] .unit-reference')).toHaveText('(1 cambro = 1 case)');await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');await expect(p.locator('[data-item=beef] .unit-reference')).toHaveText('(1 cambro = 1 case)');
 });
 test('Baseline supplement: contract and revision stay consistent in diagnostics',async({page:p})=>{
- await init(p);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Module contract: 1 · Schema: 1');await expect(p.locator('#app')).toContainText('Version 1.2.0 TEST Revision 1');const v=await p.evaluate(()=>fetch('./version.json').then(r=>r.json()));expect(v).toEqual({version:'1.2.0',revision:1,environment:'TEST',sha:'browser-test-1'});
+ await init(p);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Module contract: 1 · Schema: 1');await expect(p.locator('#app')).toContainText('Version 1.2.0 TEST Revision 2');const v=await p.evaluate(()=>fetch('./version.json').then(r=>r.json()));expect(v).toEqual({version:'1.2.0',revision:2,environment:'TEST',sha:'browser-test-1'});
 });
 const reportPanel=p=>p.locator('#report-panel');
 const reportText=p=>p.locator('#report-preview svg');
@@ -435,10 +435,10 @@ test('Print/PDF: no forecast gates output and dark mode does not change report a
 
 // Four certified production promotion scenarios adapted for TEST-only verification.
 test('Certified baseline parity: TEST install identity and diagnostic version',async({page:p,request})=>{
- await load(p);await expect(p).toHaveTitle('Prep Calculator TEST');await expect(p.locator('.brand small')).toHaveText('v1.2.0 TEST · Revision 1');
+ await load(p);await expect(p).toHaveTitle('Prep Calculator TEST');await expect(p.locator('.brand small')).toHaveText('v1.2.0 TEST · Revision 2');
  const m=await (await request.get('manifest.webmanifest')).json(),v=await (await request.get('version.json')).json();
  expect([m.name,m.short_name,m.id,m.start_url,m.scope,m.display]).toEqual(['Prep Calculator TEST','Prep TEST','./','./','./','standalone']);
- expect(v).toEqual({version:'1.2.0',revision:1,environment:'TEST',sha:'browser-test-1'});
+ expect(v).toEqual({version:'1.2.0',revision:2,environment:'TEST',sha:'browser-test-1'});
  await nav(p,'Import');await expect(p.locator('a[href*="fixtures/"]')).toHaveCount(4);
  await nav(p,'Settings');await expect(p.locator('#check-update')).toBeVisible();await expect(p.locator('#verify-update')).toBeVisible();
 });
@@ -470,6 +470,7 @@ const afFile=(o={},name='synthetic.csv')=>({name,mimeType:'text/csv',buffer:Buff
 async function enterAf(p,legacy=false){
  if(legacy)await init(p);else await load(p);
  await p.locator('#mode-afternoon').click();await expect(p.locator('.af-banner')).toContainText('not certified');
+ await p.locator('#af-workspace-switch').click();await expect(p.locator('#af-workspace-name')).toContainText('SYNTHETIC TESTING WORKSPACE');
 }
 async function afFiles(p,files){await nav(p,'Import');await p.locator('#af-files').setInputFiles(files);await expect(p.locator('#af-preview')).toBeVisible()}
 async function afApply(p){await p.locator('#af-apply').click();await expect(status(p)).toHaveText('Reviewed forecast imported');await expect(p.locator('#app')).toContainText('Afternoon daily draft')}
@@ -528,11 +529,67 @@ test('Afternoon 17 offline reopen and draft PDF after cache readiness',async({pa
  await afInit(p);await worker(p);await control(request,'offline=1');try{await p.reload();await expect(p.locator('.af-banner')).toBeVisible();await p.locator('#af-daily-report').click();await expect(reportPanel(p)).toBeVisible();checkPDF((await pdfDownload(p)).pdf,612,792)}finally{await control(request,'offline=0')}
 });
 test('Afternoon 18 separate draft backup and recovery',async({page:p})=>{
- await afInit(p);await nav(p,'Settings');const dl=p.waitForEvent('download');await p.locator('#af-backup').click();const f=await dl,backup=JSON.parse(readFileSync(await f.path(),'utf8'));expect(backup.format).toBe('fg-prep-afternoon-draft');await p.locator('#af-potato').fill('2');await p.locator('#af-buffers').click();await expect(status(p)).toHaveText('Draft buffers saved');p.once('dialog',x=>x.accept());await p.locator('#af-recover').click();await expect(status(p)).toHaveText('Afternoon recovery restored');await expect(p.locator('#af-potato')).toHaveValue('1');
+ await afInit(p);await nav(p,'Settings');const dl=p.waitForEvent('download');await p.locator('#af-backup').click();const f=await dl,backup=JSON.parse(readFileSync(await f.path(),'utf8'));expect(backup.format).toBe('fg-prep-afternoon-synthetic-draft');await p.locator('#af-potato').fill('2');await p.locator('#af-buffers').click();await expect(status(p)).toHaveText('Draft buffers saved');p.once('dialog',x=>x.accept());await p.locator('#af-recover').click();await expect(status(p)).toHaveText('Afternoon recovery restored');await expect(p.locator('#af-potato')).toHaveValue('1');
 });
 test('Afternoon 19 historical draft snapshot survives later import',async({page:p})=>{
  await afInit(p);await p.locator('#af-snapshot').click();await expect(status(p)).toHaveText('TEST draft snapshot saved');await afFiles(p,[afFile({revision:3,stamp:'2030-01-03T12:00:00'},'new.csv')]);await afApply(p);await nav(p,'History');await expect(p.locator('summary').filter({hasText:'TEST draft snapshot'})).toHaveCount(1);await expect(p.locator('#app')).toContainText('Import audit');
 });
 test('Afternoon 20 mobile layout, theme and unchanged app navigation identity',async({page:p,request})=>{
  await afInit(p);const manifest=await(await request.get('manifest.webmanifest')).json();expect(manifest.id).toBe('./');await expect(p.locator('#bottomNav button')).toHaveCount(5);expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');await expect(p.locator('.af-banner')).toContainText('not certified');await p.locator('#mode-morning').click();await expect(p.locator('#app h2').first()).toHaveText('Daily prep');
+});
+
+// R2: physical iPhone import failure regression and workspace isolation.
+const simulatedAlpha='SIMULATED STORE ALPHA',simulatedBeta='SIMULATED STORE BETA';
+const afWorkspace=p=>p.locator('#af-workspace-name');
+async function switchWorkspace(p,which){await p.locator('#af-workspace-switch').click();await expect(afWorkspace(p)).toContainText(which==='demo'?'SYNTHETIC TESTING WORKSPACE':'STORE DRAFT WORKSPACE')}
+async function enterStoreAf(p){await p.locator('#mode-afternoon').click();await expect(afWorkspace(p)).toContainText('STORE DRAFT WORKSPACE')}
+async function seedMorningStore(p){await load(p);await preview(p,forecast(start,0,simulatedAlpha));await p.locator('#select-all').click();await apply(p)}
+async function afReject(p,files,expected){await nav(p,'Import');await p.locator('#af-files').setInputFiles(files);await expect(p.locator('#af-import-error')).toBeVisible();await expect(p.locator('#af-import-error')).toContainText(expected);await expect(p.locator('#af-files')).toHaveAttribute('aria-invalid','true');await expect(p.locator('#af-preview')).toHaveCount(0)}
+async function afBackupFile(p){await nav(p,'Settings');let dl=p.waitForEvent('download');await p.locator('#af-backup').click();let f=await dl;return {name:f.suggestedFilename(),data:JSON.parse(readFileSync(await f.path(),'utf8'))}}
+async function downloadDemo(p,id){let dl=p.waitForEvent('download');await p.locator('#af-demo-'+id).click();let f=await dl;return {name:f.suggestedFilename(),mimeType:'text/csv',buffer:readFileSync(await f.path())}}
+test('R2 01 exact physical failure: different morning store, real downloaded A/B, all dates preserved',async({page:p})=>{
+ await seedMorningStore(p);await carry(p,'beef',1.25);let before=await reportBackup(p);await enterStoreAf(p);await nav(p,'Import');await switchWorkspace(p,'demo');let a=await downloadDemo(p,'a'),b=await downloadDemo(p,'b');
+ await afFiles(p,[a]);await expect(p.locator('#af-counts')).toContainText('7 new');await afApply(p);await nav(p,'Week');await expect(p.locator('#af-coverage')).toContainText('6 of 7 complete afternoon windows · 7 same-date bacon totals');
+ await afFiles(p,[b]);await expect(p.locator('#af-counts')).toContainText('1 new · 6 identical');await afApply(p);await nav(p,'Week');await expect(p.locator('#af-coverage')).toContainText('7 of 7 complete afternoon windows');
+ await p.locator('#mode-morning').click();expect(await reportBackup(p)).toEqual(before);
+});
+test('R2 02 synthetic in store workspace gets inline actionable error; retry succeeds',async({page:p})=>{
+ await seedMorningStore(p);await enterStoreAf(p);await afReject(p,[afFile()],'switch to Synthetic testing workspace');await expect(p.locator('#app')).toContainText('Saved source dates: 0');await switchWorkspace(p,'demo');await expect(p.locator('#af-import-error')).toBeHidden();await afFiles(p,[afFile()]);await expect(p.locator('#af-files')).toHaveAttribute('aria-invalid','false');await afApply(p);
+});
+test('R2 03 actual store identity remains enforced despite isolated demo',async({page:p})=>{
+ await seedMorningStore(p);await enterStoreAf(p);await afReject(p,[afFile({store:simulatedBeta})],'Report store does not match morning calculator');await afFiles(p,[afFile({store:simulatedAlpha})]);await afApply(p);await expect(afWorkspace(p)).toContainText('STORE DRAFT WORKSPACE');
+});
+test('R2 04 actual store report blocked from synthetic workspace',async({page:p})=>{
+ await seedMorningStore(p);await enterStoreAf(p);await switchWorkspace(p,'demo');await afReject(p,[afFile({store:simulatedAlpha})],'only synthetic practice reports');await expect(p.locator('#app')).toContainText('Saved source dates: 0');
+});
+test('R2 05 mixed file batch rejected atomically in both workspaces',async({page:p})=>{
+ await seedMorningStore(p);await enterStoreAf(p);const files=[afFile({store:simulatedAlpha},'store.csv'),afFile({},'demo.csv')];await afReject(p,files,'switch to Synthetic');await expect(p.locator('#app')).toContainText('Saved source dates: 0');await switchWorkspace(p,'demo');await afReject(p,files,'only synthetic');await expect(p.locator('#app')).toContainText('Saved source dates: 0');
+});
+test('R2 06 independent draft data buffers history and carryover persist through reload',async({page:p})=>{
+ await seedMorningStore(p);await enterStoreAf(p);await afFiles(p,[afFile({store:simulatedAlpha})]);await afApply(p);await p.locator('#af-carry-beef').fill('1.25');await p.locator('#af-date').focus();await expect(status(p)).toHaveText('Draft carryover saved');await p.locator('#af-snapshot').click();await expect(status(p)).toHaveText('TEST draft snapshot saved');
+ const saved=await afBackupFile(p);await switchWorkspace(p,'demo');await afFiles(p,[afFile()]);await afApply(p);await p.locator('#af-carry-beef').fill('2');await p.locator('#af-date').focus();await expect(status(p)).toHaveText('Draft carryover saved');await nav(p,'Settings');await p.locator('#af-potato').fill('3');await p.locator('#af-buffers').click();await expect(status(p)).toHaveText('Draft buffers saved');await p.reload();await expect(afWorkspace(p)).toContainText('SYNTHETIC TESTING WORKSPACE');await expect(p.locator('#af-carry-beef')).toHaveValue('2');await switchWorkspace(p,'store');await expect(p.locator('#af-carry-beef')).toHaveValue('1.25');expect(await afBackupFile(p)).toEqual(saved);
+});
+test('R2 07 workspace backup isolation in both directions; morning data preserved',async({page:p})=>{
+ await seedMorningStore(p);await enterStoreAf(p);await afFiles(p,[afFile({store:simulatedAlpha})]);await afApply(p);let actual=await afBackupFile(p);await switchWorkspace(p,'demo');await afFiles(p,[afFile()]);await afApply(p);let demo=await afBackupFile(p);expect(demo.name).toContain('SYNTHETIC');expect(demo.data.format).toBe('fg-prep-afternoon-synthetic-draft');await file(p,'#af-restore',JSON.stringify(actual.data),'store.json');await expect(status(p)).toContainText('Store backup cannot');expect(await afBackupFile(p)).toEqual(demo);await switchWorkspace(p,'store');await file(p,'#af-restore',JSON.stringify(demo.data),'demo.json');await expect(status(p)).toContainText('Synthetic backup belongs');expect(await afBackupFile(p)).toEqual(actual);
+});
+test('R2 08 synthetic report outputs visibly identified; global morning data controls hidden',async({page:p})=>{
+ await afInit(p);await p.locator('#af-daily-report').click();await expect(reportText(p)).toContainText('SYNTHETIC DATA');checkPDF((await pdfDownload(p)).pdf,612,792);await closeReport(p);await nav(p,'Week');await p.locator('#af-week-report').click();await expect(reportText(p)).toContainText('SYNTHETIC DATA');checkPDF((await pdfDownload(p)).pdf,792,612);await closeReport(p);await nav(p,'Settings');await expect(p.locator('#backup')).toHaveCount(0);await expect(p.locator('#restore-file')).toHaveCount(0);await expect(p.locator('#save-buffer')).toHaveCount(0);await expect(p.locator('#build-sha')).toBeVisible();
+});
+async function seedR1Af(p,raw){
+ return p.evaluate(async raw=>{
+  const m=await import('./module.mjs'),r=await m.parsePreProductionFile('legacy.csv',new TextEncoder().encode(raw));let data=m.reviewAfternoonImport(m.initialAfternoon(),[r]).next;data=m.setAfternoonCarry(data,Object.keys(data.dates)[0],'beef',1.5);data=m.saveAfternoonSnapshot(data,Object.keys(data.dates)[0]);
+  await new Promise((resolve,reject)=>{let req=indexedDB.open(m.AFTERNOON_DB,1);req.onupgradeneeded=()=>req.result.createObjectStore('records');req.onsuccess=()=>{let db=req.result,tx=db.transaction('records','readwrite');tx.objectStore('records').put({rev:3,data},'state');tx.objectStore('records').put({rev:2,data:m.initialAfternoon()},'recovery');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=reject};req.onerror=reject});return data
+ },raw);
+}
+test('R2 09 existing R1 actual store drafts stay byte-identical with independent demo',async({page:p})=>{
+ await seedMorningStore(p);const legacy=await seedR1Af(p,afCSV({store:simulatedAlpha}));await enterStoreAf(p);expect((await afBackupFile(p)).data.data).toEqual(legacy);await switchWorkspace(p,'demo');await afFiles(p,[afFile()]);await afApply(p);await switchWorkspace(p,'store');expect((await afBackupFile(p)).data.data).toEqual(legacy);
+});
+test('R2 10 existing R1 synthetic drafts remain available after switching, separate real drafts',async({page:p})=>{
+ await seedMorningStore(p);const legacy=await seedR1Af(p,afCSV());await enterStoreAf(p);await nav(p,'Import');await expect(p.locator('#app')).toContainText('Saved source dates: 0');await switchWorkspace(p,'demo');expect((await afBackupFile(p)).data.data).toEqual(legacy);await switchWorkspace(p,'store');await afFiles(p,[afFile({store:simulatedAlpha})]);await afApply(p);await switchWorkspace(p,'demo');expect((await afBackupFile(p)).data.data).toEqual(legacy);await p.reload();await expect(afWorkspace(p)).toContainText('SYNTHETIC TESTING WORKSPACE');
+});
+test('R2 11 parse error visible at selector and cleared on valid retry',async({page:p})=>{
+ await enterAf(p);await afReject(p,[{name:'bad.csv',mimeType:'text/csv',buffer:Buffer.from('Invalid report')}],'report');await afFiles(p,[afFile()]);await expect(p.locator('#af-import-error')).toBeHidden();await expect(p.locator('#af-counts')).toContainText('7 new');await afApply(p);
+});
+test('R2 12 synthetic recovery remains independent from actual store recovery',async({page:p})=>{
+ await seedMorningStore(p);await enterStoreAf(p);await afFiles(p,[afFile({store:simulatedAlpha})]);await afApply(p);const actual=await afBackupFile(p);await switchWorkspace(p,'demo');await afFiles(p,[afFile()]);await afApply(p);await nav(p,'Settings');await p.locator('#af-potato').fill('3');await p.locator('#af-buffers').click();await expect(status(p)).toHaveText('Draft buffers saved');p.once('dialog',d=>d.accept());await p.locator('#af-recover').click();await expect(status(p)).toHaveText('Afternoon recovery restored');await expect(p.locator('#af-potato')).toHaveValue('1');await switchWorkspace(p,'store');expect(await afBackupFile(p)).toEqual(actual);
 });
