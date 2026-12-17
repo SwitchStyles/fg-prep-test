@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   node:
-    name: Node 218 checks
+    name: Node 454 checks
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -16,12 +16,12 @@ jobs:
       - run: |
           set -o pipefail
           npm test | tee node.log
-          grep -Fx '# tests 218' node.log
-          grep -Fx '# pass 218' node.log
+          grep -Fx '# tests 454' node.log
+          grep -Fx '# pass 454' node.log
           grep -Fx '# fail 0' node.log
           grep -Fx '# skipped 0' node.log
   browser:
-    name: Browser 98 checks (${{ matrix.browser }})
+    name: Browser 118 checks (${{ matrix.browser }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -42,3 +42,4 @@ jobs:
         with:
           name: prep-browser-${{ matrix.browser }}
           path: test-results/
+
