@@ -32,6 +32,15 @@ export function dateKey(x){
 }
 export function nextDate(d,n=1){let v=new Date(dateKey(d)+'T00:00:00Z');v.setUTCDate(v.getUTCDate()+n);return v.toISOString().slice(0,10)}
 export function weekDates(d){return Array.from({length:7},(_,i)=>nextDate(d,i))}
+export function localToday(now=new Date()){
+ return dateKey([now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-'));
+}
+// A report window is a set of references to canonical calendar-date records.
+// Keep the Revision 5 schema and strict full-window invariants for rollback.
+export function forecastSelection(s,r){
+ const all=weekDates(r.start),missing=all.filter(d=>!s.days[d]);
+ return {all,missing,mode:missing.length===7?'new':missing.length?'extend':'replace'};
+}
 export function ceil(n){return Math.max(0,Math.ceil(n-Number.EPSILON*Math.max(1,Math.abs(n))*8))}
 export function quantities(q){exact(q,PRODUCTS.map(p=>p.id),'ingredient quantities');if(!Object.values(q).every(n=>num(n)))fail('Invalid quantity');return Object.fromEntries(PRODUCTS.map(p=>[p.id,q[p.id]]))}
 export const emptyCarry=()=>Object.fromEntries(ITEMS.map(i=>[i.id,i.fixed?0:null]));
@@ -67,20 +76,46 @@ export function applyForecast(state,report,{mode='replace',dates=[],reopen=[]}={
  if(mode==='new'){
   if(dates.length!==7||all.some(d=>!dates.includes(d))||all.some(d=>s.days[d]))fail('New week requires seven new dates with no overlap');
   all.forEach(d=>s.days[d]=newDay(report.days[d],s.buffer,report.source));s.weeks.push(report.start);s.weeks.sort();s.activeWeek=report.start;s.activeDate=report.start;
- }else if(mode==='replace'){
-  if(!dates.length||dates.some(d=>!s.days[d]))fail('Select existing dates only');
+ }else if(mode==='replace'||mode==='extend'){
+  const missing=all.filter(d=>!s.days[d]);
+  if(mode==='replace'&&(!dates.length||dates.some(d=>!s.days[d])))fail('Select existing dates only');
+  if(mode==='extend'&&(!missing.length||missing.length===7||missing.some(d=>!dates.includes(d))))fail('Extension requires all new dates; existing dates are optional');
   for(const date of dates){
    const old=s.days[date];
+   if(!old){s.days[date]=newDay(report.days[date],s.buffer,report.source);continue}
    if(old.completed&&!reopen.includes(date))fail('Completed date requires explicit reopening');
    if(PRODUCTS.every(p=>old.quantities[p.id]===report.days[date][p.id]))fail('Selected forecast is unchanged: '+date);
    s.forecastHistory.push({date,previous:clone(old),replacement:clone(report.days[date]),at});
    if(old.completed)s.prepHistory.push({date,day:clone(old),at,reason:'reopened'});
    s.days[date]={...old,quantities:quantities(report.days[date]),source:report.source,done:emptyDone(),completed:false};
   }
+  if(mode==='extend'){s.weeks.push(report.start);s.weeks.sort();s.activeWeek=report.start;s.activeDate=report.start}
  }else fail('Unknown import mode');
  s.store=report.store;return validate(s);
 }
-export function selectDay(s,date){s=validate(s);if(!s.days[date])fail('Date not imported');s.activeWeek=s.weeks.find(w=>weekDates(w).includes(date));s.activeDate=date;return validate(s)}
+export function selectDay(s,date){s=validate(s);if(!s.days[date])fail('Date not imported');if(!s.activeWeek||!weekDates(s.activeWeek).includes(date))s.activeWeek=s.weeks.find(w=>weekDates(w).includes(date));s.activeDate=date;return validate(s)}
+export function selectReport(s,start,date=start){
+ s=validate(s);if(!s.weeks.includes(start)||!weekDates(start).includes(date))fail('Invalid saved report selection');
+ s.activeWeek=start;s.activeDate=date;return validate(s);
+}
+export function deleteReportPlan(s,start){
+ s=validate(s);if(!s.weeks.includes(start))fail('Saved report not found');
+ const other=s.weeks.filter(w=>w!==start),shared=weekDates(start).filter(d=>other.some(w=>weekDates(w).includes(d)));
+ const exclusive=weekDates(start).filter(d=>!shared.includes(d));
+ return {exclusive,shared,completed:exclusive.filter(d=>s.days[d].completed)};
+}
+export function deleteReport(s,start){
+ s=validate(s);const {exclusive}=deleteReportPlan(s,start),remove=new Set(exclusive);
+ s.weeks=s.weeks.filter(w=>w!==start);
+ for(const d of exclusive){delete s.days[d];delete s.sales[d]}
+ s.forecastHistory=s.forecastHistory.filter(h=>!remove.has(h.date));s.prepHistory=s.prepHistory.filter(h=>!remove.has(h.date));
+ if(s.activeWeek===start){const containing=s.weeks.find(w=>weekDates(w).includes(s.activeDate));s.activeWeek=containing??s.weeks.at(-1)??null;if(!containing)s.activeDate=s.activeWeek}
+ if(!s.weeks.length&&!Object.keys(s.sales).length)s.store=null;
+ return validate(s);
+}
+export function clearPrepData(s){
+ s=validate(s);return validate({...initial(),theme:s.theme,buffer:s.buffer});
+}
 export function changeCarry(s,date,id,value){s=validate(s);const d=s.days[date],i=ITEMS.find(x=>x.id===id);if(!d||d.completed||!i||i.fixed||value!==null&&!num(value))fail('Carryover cannot be changed');if(d.onHand[id]!==value){d.onHand[id]=value;d.done[id]=false;}return validate(s)}
 export function setDone(s,date,id,value){s=validate(s);const d=s.days[date];if(!d||d.completed||typeof value!=='boolean'||!ITEMS.some(i=>i.id===id))fail('Completion cannot be changed');d.done[id]=value;return validate(s)}
 export function finishDay(s,date,at=new Date().toISOString()){s=validate(s);const d=s.days[date];if(!d||d.completed||rowsFor(d).some(r=>!r.done))fail('Complete every item first');d.completed=true;s.prepHistory.push({date,day:clone(d),at,reason:'completed'});return validate(s)}
@@ -88,5 +123,9 @@ export function reopenDay(s,date,at=new Date().toISOString()){s=validate(s);cons
 export function setBuffer(s,value,dates=[]){s=validate(s);if(!num(value,100)||dates.some(d=>!s.days[d]||s.days[d].completed))fail('Invalid buffer or completed date');s.buffer=value;dates.forEach(d=>{s.days[d].buffer=value;s.days[d].done.beef=false});return validate(s)}
 export function setTheme(s,value){s=validate(s);s.theme=value;return validate(s)}
 export function applySales(s,r,dates){s=validate(s);if(s.store!==null&&s.store!==r.store)fail('Sales store does not match');if(!cleanText(r.store,200)||!dates.length||new Set(dates).size!==dates.length||dates.some(d=>!Object.hasOwn(r.days,d)))fail('Invalid sales selection');dates.forEach(d=>{s.sales[dateKey(d)]=r.days[d]});s.store=r.store;return validate(s)}
-export function weekly(s,mode='prep'){if(!['prep','build'].includes(mode))fail('Invalid weekly view');s=validate(s);if(!s.activeWeek)return [];return ITEMS.map(i=>{const values=weekDates(s.activeWeek).map(d=>rowsFor(s.days[d]).find(r=>r.id===i.id));const amounts=values.map(v=>mode==='build'?v.build:v.prep);return {id:i.id,name:i.name,unit:i.unit,values:amounts,total:amounts.every(v=>v!==null)?amounts.reduce((n,v)=>n+v,0):null}})}
-export function exportWeek(s,mode='prep'){if(!s.activeWeek)fail('Import a week first');return [['Item','Unit',...weekDates(s.activeWeek),'Total'],...weekly(s,mode).map(r=>[r.name,r.unit,...r.values.map(v=>v??''),r.total??''])].map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n'}
+export function weekly(s,mode='prep',start=s.activeWeek){
+ if(!['prep','build'].includes(mode))fail('Invalid weekly view');s=validate(s);if(!start)return [];
+ const dayRows=weekDates(start).map(d=>s.days[d]?rowsFor(s.days[d]):null);
+ return ITEMS.map(i=>{const amounts=dayRows.map(rows=>{const r=rows?.find(v=>v.id===i.id);return r?(mode==='build'?r.build:r.prep):null});return {id:i.id,name:i.name,unit:i.unit,values:amounts,total:amounts.every(v=>v!==null)?amounts.reduce((n,v)=>n+v,0):null}});
+}
+export function exportWeek(s,mode='prep',start=s.activeWeek){if(!start)fail('Import a week first');return [['Item','Unit',...weekDates(start),'Total'],...weekly(s,mode,start).map(r=>[r.name,r.unit,...r.values.map(v=>v??''),r.total??''])].map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n'}
