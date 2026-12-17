@@ -112,8 +112,11 @@ function editCarry(t){
  if(value!==old)persistEdit(changeCarry(state,state.activeDate,i,value),'Carryover saved');
 }
 async function persist(next,message,snapshot=false){
- if(busy||failed)return;busy=true;nav();app.setAttribute('aria-busy','true');tell('Saving…');
- try{state=await store.save(next,snapshot);tell(message)}catch(e){saveFailure(e)}finally{busy=false;if(!failed)render()}
+ if(busy||failed)return;busy=true;nav();app.setAttribute('aria-busy','true');
+ // A structural save will render on completion. Keep controls unavailable
+ // during that brief transaction so a new edit cannot be lost to the render.
+ app.querySelectorAll('input,button,select,textarea').forEach(el=>el.disabled=true);tell('Saving…');
+ try{state=await store.save(next,snapshot);tell(message)}catch(e){if(e.message==='Backup already imported')tell(e.message,true);else saveFailure(e)}finally{busy=false;if(!failed)render()}
 }
 function guarded(fn){try{return fn()}catch(e){tell(e.message,true)}}
 function navigate(v){if(busy||failed)return;view=v;preview=null;render()}
@@ -148,7 +151,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
  case 'next-period':return showPeriod(nextDate(periodStart(),7));
  case 'delete-report':{const start=$('manage-report').value,plan=deleteReportPlan(state,start);if(!confirm('Delete the saved report '+dateRange(start)+'? This removes '+plan.exclusive.length+' exclusive dates (including '+plan.completed.length+' completed dates), their prep, sales and history. '+plan.shared.length+' shared dates remain. A private backup will download and a recovery snapshot will be saved.'))return;const next=deleteReport(state,start);download('prep-before-delete.json',JSON.stringify(encodeBackup(state),null,2),'application/json');return persist(resetPeriod(next),'Selected report deleted',true)}
  case 'clear-prep':{if(!confirm('Clear ALL forecasts, prep entries, sales and history? Appearance and the default beef buffer stay. A private backup will download and a recovery snapshot will be saved.'))return;const next=clearPrepData(state);download('prep-before-clear.json',JSON.stringify(encodeBackup(state),null,2),'application/json');return persist(resetPeriod(next),'All prep data cleared',true)}
- case 'save-buffer':return persist(setBuffer(state,numInput($('buffer').value),$('buffer-current').checked&&currentDate()?[currentDate()]:[]),'Buffer saved',true);
+ case 'save-buffer':{const next=setBuffer(state,numInput($('buffer').value),$('buffer-current').checked&&currentDate()?[currentDate()]:[]);if(JSON.stringify(next)===JSON.stringify(state)){tell('Buffer saved');return}return persist(next,'Buffer saved',true)}
  case 'backup':return store.flush().then(()=>download('prep-test-backup.json',JSON.stringify(store.backup(),null,2),'application/json')).catch(saveFailure);
  case 'recover':return store.flush().then(()=>store.recovery()).then(v=>{if(!v)return tell('No recovery snapshot available',true);if(confirm('Restore the previous recovery snapshot?'))return persist(resetPeriod(v.data,false),'Recovery restored',true)}).catch(e=>tell(e.message,true));
  case 'week-build':weekMode='build';return render();
@@ -325,7 +328,12 @@ async function setupWorker(){if(!('serviceWorker'in navigator))return;try{
  registration=await navigator.serviceWorker.register(script,{scope:'./',updateViaCache:'none'});
  observeRegistration();
  let controlled=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{showWaiting();if(controlled)location.reload();controlled=true});
- await navigator.serviceWorker.ready;onlineReady=true;showWaiting();if(view==='settings')render();if(navigator.onLine)registration.update().catch(()=>{});
+ await navigator.serviceWorker.ready;onlineReady=true;showWaiting();
+ // Update diagnostics in place; service-worker readiness is not a reason
+ // to discard a user's unsaved Settings field or rebuild focused controls.
+ if($('offline-ready'))$('offline-ready').textContent='Ready';
+ if($('cache-generation'))$('cache-generation').textContent=registration?.active?.scriptURL?.endsWith('/sw-verify.js')?'Verification':'Normal';
+ if(navigator.onLine)registration.update().catch(()=>{});
  setInterval(()=>{if(navigator.onLine)registration.update().catch(()=>{})},60000);
  }catch(e){tell('Offline setup failed: '+e.message,true)}}
 window.addEventListener('online',()=>{network();registration?.update().catch(()=>{})});window.addEventListener('offline',network);
