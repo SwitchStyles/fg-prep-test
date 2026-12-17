@@ -142,10 +142,11 @@ async function saveReport(){
  if(!reportSession||reportSharing)return;
  const {file}=reportSession;
  // The PDF is generated before this gesture; call native share directly to retain activation.
+ // Share only the File: iOS can save a separate text.txt when a title is also supplied.
  try{
   if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
    reportSharing=true;$('report-pdf').disabled=true;
-   try{await navigator.share({files:[file],title:file.name});reportMessage('PDF share sheet completed.')}
+   try{await navigator.share({files:[file]});reportMessage('PDF share sheet completed.')}
    catch(e){if(e.name==='AbortError')reportMessage('Sharing canceled. You can try again.');else{reportMessage('Sharing unavailable. Use Download PDF.');$('report-download').hidden=false}}
    finally{reportSharing=false;$('report-pdf').disabled=false}
   }else downloadReport(file);
