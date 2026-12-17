@@ -214,3 +214,44 @@ t('revision 7','head, case and bag values retain R5 calculations, CSV units and 
  assert.equal(row(s,'lettuce').prep,5);assert.equal(row(s,'wraps').prep,2);
  assert.equal(row(s,'beef').prep,2);assert.equal(row(s,'potatoAM').prep,3);
 });
+
+// Revision 7 branding refresh: four additional checks including the approved art bytes.
+const iconSizes={
+ 'icon-180.png':[180,'17ec622959682bdfdf8f041dfe087ce0c59bbe482befb95bbde4d89de80bee32'],
+ 'icon-192.png':[192,'26f50aaff69f4c220b38f6b8f6a15fbb9ca8dbd7d2468126a1534f83b8465258'],
+ 'icon-512.png':[512,'4ef560be0d0c83de8a3fedfb07a861f11a751155876eb93da2cc65824f809b96'],
+ 'icon-maskable-512.png':[512,'729adf105bb85565e07ee56cb323544ac6b93b8232a89eb33170b49f5f9ba753']
+};
+t('branding','all four approved opaque PNGs have the exact sizes and artwork hashes',()=>{
+ for(const [name,[size,hash]] of Object.entries(iconSizes)){
+  const b=readFileSync('public/'+name);
+  assert.equal(b.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  assert.equal(b.subarray(12,16).toString(),'IHDR');
+  same([b.readUInt32BE(16),b.readUInt32BE(20),b[24],b[25]],[size,size,8,2]);
+  assert.equal(createHash('sha256').update(b).digest('hex'),hash,name);
+ }
+});
+t('branding','manifest separates standard and maskable art without changing installation identity',()=>{
+ const m=JSON.parse(readFileSync('public/manifest.webmanifest','utf8'));
+ same([m.id,m.start_url,m.scope,m.display,m.name,m.short_name,m.theme_color,m.background_color],['./','./','./','standalone','Prep Calculator TEST','Prep TEST','#c41425','#f5f4f2']);
+ same(m.icons,[
+  {src:'icon-192.png',sizes:'192x192',type:'image/png',purpose:'any'},
+  {src:'icon-512.png',sizes:'512x512',type:'image/png',purpose:'any'},
+  {src:'icon-maskable-512.png',sizes:'512x512',type:'image/png',purpose:'maskable'}
+ ]);
+});
+t('branding','Apple Touch, favicon and header use the correct standard assets',()=>{
+ const html=readFileSync('public/index.html','utf8');
+ assert.match(html,/<link rel="apple-touch-icon" sizes="180x180" href="\.\/icon-180\.png">/);
+ assert.match(html,/<link rel="icon" href="\.\/icon-192\.png">/);
+ assert.match(html,/<div class="brand"><img src="\.\/icon-192\.png"/);
+});
+t('branding','all four artwork files are covered by the stamped manifest and offline worker',()=>{
+ const m=JSON.parse(readFileSync('_site/asset-manifest.json','utf8'));
+ const worker=readFileSync('_site/sw.js','utf8');
+ for(const [path,[,hash]] of Object.entries(iconSizes)){
+  same(m.assets.find(a=>a.path===path),{path,sha256:hash});
+  assert.equal(createHash('sha256').update(readFileSync('_site/'+path)).digest('hex'),hash);
+  assert.ok(worker.includes(JSON.stringify({path,sha256:hash})));
+ }
+});

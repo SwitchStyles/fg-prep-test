@@ -48,7 +48,7 @@ test('Duplicate restore rejected without revision change',async({page:p})=>{awai
 test('Cross-tab stale write blocked, newest data preserved',async({page:p,context})=>{await init(p);const other=await context.newPage();await load(other);await carry(p,'beef',1);await other.locator('#carry-beef').fill('9');await other.locator('#carry-beef').press('Tab');await expect(status(other)).toContainText('Newer data exists');await p.reload();await expect(p.locator('#carry-beef')).toHaveValue('1')});
 test('Forecast cancellation never changes storage',async({page:p})=>{await init(p);await preview(p,revised);await p.locator('[data-pick="'+start+'"]').check();await p.locator('#cancel-import').click();await expect(status(p)).toContainText('No data changed');await nav(p,'Daily');await expect(p.locator('[data-build=bacon]')).toHaveText('10')});
 // 8 offline, installation, responsive and update
-test('Manifest and local icon resources are installable',async({page:p,request})=>{await load(p);let m=await (await request.get('manifest.webmanifest')).json();expect(m.scope).toBe('./');expect(m.display).toBe('standalone');expect(m.icons.length).toBe(2);await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href','./icon-192.png');for(const i of m.icons)expect((await request.get(i.src)).ok()).toBeTruthy()});
+test('Manifest and local icon resources are installable',async({page:p,request})=>{await load(p);let m=await (await request.get('manifest.webmanifest')).json();expect(m.scope).toBe('./');expect(m.display).toBe('standalone');expect(m.icons.length).toBe(3);await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href','./icon-180.png');for(const i of m.icons)expect((await request.get(i.src)).ok()).toBeTruthy()});
 test('Offline reload and persisted entry',async({page:p,request})=>{await init(p);await worker(p);await control(request,'offline=1');await p.reload();await expect(status(p)).toHaveText('Saved locally');await carry(p,'beef',1.5);await p.reload();await expect(p.locator('#carry-beef')).toHaveValue('1.5');await expect(p.locator('[data-prep=beef]')).toHaveText('2')});
 test('Offline CSV import with downloaded fixture',async({page:p,request})=>{await load(p);await worker(p);await control(request,'offline=1');await preview(p);await p.locator('#select-all').click();await apply(p);await expect(p.locator('[data-prep=bacon]')).toHaveText('10')});
 test('Service worker cache scope preserves unrelated cache',async({page:p})=>{await load(p);await worker(p);await p.evaluate(async()=>{await caches.open('unrelated-test-calculator')});const keys=await p.evaluate(()=>caches.keys());expect(keys).toContain('unrelated-test-calculator');expect(keys.some(k=>k==='fg-prep-test-assets-browser-test-1')).toBeTruthy()});
@@ -319,4 +319,32 @@ test('Revision 7 stamped update and offline reload preserve all unit references,
  test.setTimeout(90000);await init(p);await worker(p);await carry(p,'lettuce',2);await carry(p,'beef',1.25);await done(p,'lettuce');await nav(p,'Settings');
  await control(request,'build=browser-test-r7');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expectDailyLabels(p);
  await worker(p);await control(request,'offline=1');await p.reload();await expect(status(p)).toHaveText('Saved locally');await expectDailyLabels(p);await expect(p.locator('#carry-lettuce')).toHaveValue('2');await expect(p.locator('[data-prep=lettuce]')).toHaveText('5');await expect(p.locator('[data-done=lettuce]')).toBeChecked();await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-prep=beef]')).toHaveText('2');
+});
+
+// Branding refresh: verify actual decoded icon resources and post-update offline caching.
+const brandedIcons=[['icon-180.png',180],['icon-192.png',192],['icon-512.png',512],['icon-maskable-512.png',512]];
+test('Branding refresh actual decoded icon sizes, Apple Touch link and header artwork',async({page:p})=>{
+ await load(p);
+ await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('sizes','180x180');
+ await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href','./icon-180.png');
+ await expect(p.locator('.brand img')).toHaveAttribute('src','./icon-192.png');
+ await expect.poll(()=>p.locator('.brand img').evaluate(i=>[i.complete,i.naturalWidth,i.naturalHeight])).toEqual([true,192,192]);
+ for(const [path,size] of brandedIcons){
+  expect(await p.evaluate(async path=>{const img=new Image();img.src=path;await img.decode();return [img.naturalWidth,img.naturalHeight]},path)).toEqual([size,size]);
+ }
+});
+test('Branding refresh stamped update keeps saved values and serves every approved icon offline',async({page:p,request})=>{
+ test.setTimeout(90000);await init(p);await worker(p);await carry(p,'beef',1.25);await done(p,'cheese');await nav(p,'Settings');
+ await control(request,'build=browser-test-icon');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await worker(p);
+ await control(request,'offline=1');await p.reload();await expect(status(p)).toHaveText('Saved locally');await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();
+ await expect.poll(()=>p.locator('.brand img').evaluate(i=>[i.complete,i.naturalWidth,i.naturalHeight])).toEqual([true,192,192]);
+ const localHashes=await p.evaluate(async paths=>{
+  const results={};for(const path of paths){const response=await fetch(path,{cache:'reload'});if(!response.ok)throw Error(path+' unavailable offline');const bytes=await response.arrayBuffer();results[path]=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')}return results;
+ },brandedIcons.map(x=>x[0]));
+ expect(localHashes).toEqual({
+  'icon-180.png':'17ec622959682bdfdf8f041dfe087ce0c59bbe482befb95bbde4d89de80bee32',
+  'icon-192.png':'26f50aaff69f4c220b38f6b8f6a15fbb9ca8dbd7d2468126a1534f83b8465258',
+  'icon-512.png':'4ef560be0d0c83de8a3fedfb07a861f11a751155876eb93da2cc65824f809b96',
+  'icon-maskable-512.png':'729adf105bb85565e07ee56cb323544ac6b93b8232a89eb33170b49f5f9ba753'
+ });
 });
