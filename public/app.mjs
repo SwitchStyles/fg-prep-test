@@ -1,5 +1,4 @@
-import descriptor,{PREP_LABELS} from './module.mjs';
-import {dailyReport,weeklyReport,reportSVG,reportPDF} from './reports.mjs';
+import descriptor,{PREP_LABELS,dailyReport,weeklyReport,reportSVG,reportPDF} from './module.mjs';
 import {PRODUCTS,ITEMS,weekDates,nextDate,localToday,forecastSelection,selectReport,deleteReportPlan,deleteReport,clearPrepData,rowsFor,selectDay,changeCarry,setDone,finishDay,reopenDay,setBuffer,setTheme,applyForecast,applySales,weekly,exportWeek} from './calculator.mjs';
 import {parseForecast,parseSales} from './import.mjs';
 import {parseBackup,encodeBackup} from './backup.mjs';

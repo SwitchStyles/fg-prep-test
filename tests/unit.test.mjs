@@ -265,7 +265,7 @@ t('baseline supplement','beef presentation uses lowercase cambro',()=>assert.equ
 t('baseline supplement','module and storage schema contract remains native v1',()=>same([descriptor.contract,descriptor.storageSchema,descriptor.backupSchema,DB_NAME],[1,1,1,'fg-standalone-test-module-prep']));
 
 // Thirty planned print/PDF checks, no changes to calculator state or formula paths.
-import {dailyReport,weeklyReport,reportLayout,reportSVG,reportPDF,reportNumber} from '../public/reports.mjs';
+import {dailyReport,weeklyReport,reportLayout,reportSVG,reportPDF,reportNumber} from '../public/module.mjs';
 const dReport=()=>dailyReport(fresh(),start),wReport=()=>weeklyReport(fresh(),start);
 const pdfString=r=>new TextDecoder().decode(reportPDF(r));
 const expectedNames=['Bacon','Cheese','Green peppers','Ground beef','Hot dogs','Jalapeños','Shredded lettuce','Mushrooms','Onions','Potatoes AM','Tomatoes','Potatoes PM','Lettuce wraps'];
@@ -300,6 +300,48 @@ const reportChecks=[
  ['PDF byte-correct xref and stream length',()=>{for(let r of [dReport(),wReport()]){let p=pdfString(r),at=+p.match(/startxref\n(\d+)/)[1];assert.equal(p.slice(at,at+4),'xref');let entries=p.slice(at).split('\n').slice(3,9);entries.forEach((v,i)=>assert.ok(p.slice(+v.slice(0,10)).startsWith((i+1)+' 0 obj')));let m=p.match(/\/Length (\d+) >>\nstream\n([\s\S]+?)endstream/);assert.equal(m[2].length,+m[1])}}],
  ['PDF WinAnsi accented product and em dash',()=>{assert.ok(pdfString(dReport()).includes('Jalape\\361os'));assert.ok(pdfString(weeklyReport(fresh(),dates[4])).includes('\\227'))}],
  ['theme independent preview and PDF',()=>{let light=c.setTheme(fresh(),'light'),dark=c.setTheme(fresh(),'dark');same(reportPDF(dailyReport(light,start)),reportPDF(dailyReport(dark,start)));same(reportSVG(weeklyReport(light,start)),reportSVG(weeklyReport(dark,start)))}],
- ['report module stamped for offline delivery; unchanged schemas',()=>{execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'report-test'}});let m=JSON.parse(readFileSync('_site/asset-manifest.json'));assert.ok(m.assets.some(a=>a.path==='reports.mjs'&&a.sha256===createHash('sha256').update(readFileSync('public/reports.mjs')).digest('hex')));same(JSON.parse(readFileSync('_site/version.json')),{version:'1.1.0',revision:1,environment:'TEST',sha:'report-test'});same([descriptor.contract,descriptor.storageSchema,descriptor.backupSchema],[1,1,1])}]
+ ['report module stamped for offline delivery; unchanged schemas',()=>{execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'report-test'}});let m=JSON.parse(readFileSync('_site/asset-manifest.json'));assert.ok(m.assets.some(a=>a.path==='module.mjs'&&a.sha256===createHash('sha256').update(readFileSync('public/module.mjs')).digest('hex')));same(JSON.parse(readFileSync('_site/version.json')),{version:'1.1.0',revision:1,environment:'TEST',sha:'report-test'});same([descriptor.contract,descriptor.storageSchema,descriptor.backupSchema],[1,1,1])}]
 ];
 reportChecks.forEach(([name,check])=>t('print/PDF',name,check));
+
+// Production's six promotion safeguards, adapted to this strictly TEST release.
+// Frozen source hashes are the exact certified R7 files, not mocked fixtures.
+import certifiedTestDescriptor from './reference/certified-test/module.mjs';
+t('certified baseline parity','release stamp and visible TEST identity',()=>{
+ execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'prep-r1-certification'}});
+ same(JSON.parse(readFileSync('_site/version.json')),{version:'1.1.0',revision:1,environment:'TEST',sha:'prep-r1-certification'});
+ assert.match(readFileSync('public/index.html','utf8'),/<title>Prep Calculator TEST<\/title>/);
+ assert.match(readFileSync('public/index.html','utf8'),/v1\.1\.0 TEST · Revision 1/);
+});
+t('certified baseline parity','namespace and journal byte-identical to certified TEST and distinct from production and Suite',()=>{
+ assert.equal(DB_NAME,'fg-standalone-test-module-prep');assert.notEqual(DB_NAME,'fg-standalone-production-module-prep');assert.notEqual(DB_NAME,'fg-suite-test-module-prep');
+ for(const name of ['storage.mjs','sw.js'])same(readFileSync('public/'+name,'utf8'),readFileSync('tests/reference/certified-test/'+name,'utf8'));
+ assert.match(readFileSync('public/storage.mjs','utf8'),/key=DB_NAME\+':pending'/);
+});
+t('certified baseline parity','install identity relative to TEST scope and separate from production',()=>{
+ const m=JSON.parse(readFileSync('public/manifest.webmanifest')),base='https://switchstyles.github.io/fg-prep-test/';
+ same(m,JSON.parse(readFileSync('tests/reference/certified-test/manifest.webmanifest')));
+ for(const val of [m.id,m.scope,m.start_url,...m.icons.map(i=>i.src)])assert.ok(new URL(val,base).pathname.startsWith('/fg-prep-test/'));
+ assert.notEqual(new URL(m.id,base).href,new URL(m.id,'https://switchstyles.github.io/fg-prep/').href);
+});
+t('certified baseline parity','protected TEST deploy allowlist and all exact-count gates',()=>{
+ const deploy=readFileSync('.github/workflows/deploy.yml','utf8'),cert=readFileSync('.github/workflows/certify.yml','utf8'),reg=readFileSync('.github/workflows/regression.yml','utf8');
+ assert.match(deploy,/github\.repository == 'SwitchStyles\/fg-prep-test' && github\.ref == 'refs\/heads\/main'/);assert.match(deploy,/needs: \[regression\]/);assert.match(deploy,/node scripts\/verify-live\.mjs/);
+ assert.match(cert,/pull_request:\s*\n\s*branches: \[main\]/);assert.match(cert,/name: Prep TEST certification/);assert.match(cert,/Require all 506 checks/);assert.doesNotMatch(cert,/pages: write|id-token: write|deploy-pages/);
+ assert.match(reg,/# tests 218/);assert.match(reg,/# pass 218/);assert.match(readFileSync('scripts/check-browser-count.mjs','utf8'),/stats\.expected!==96/);
+});
+t('certified baseline parity','certified schema accepts synthetic overlap, history, sales, preferences and completed records',()=>{
+ let s=extend(replace(complete(),[dates[1]]));s=c.applySales(s,parseSales(sales()),dates);s=c.setTheme(c.setBuffer(s,2),'dark');s=c.changeCarry(s,dates[2],'beef',1.25);s=c.setDone(s,dates[2],'cheese',true);
+ same([certifiedTestDescriptor.id,certifiedTestDescriptor.backupSchema,certifiedTestDescriptor.storageSchema],[descriptor.id,descriptor.backupSchema,descriptor.storageSchema]);
+ let ref={format:'fg-calculator-backup',module:certifiedTestDescriptor.id,schema:certifiedTestDescriptor.backupSchema,data:s};same(decodeBackup(ref),s);same(encodeBackup(decodeBackup(ref)),ref);assert.ok(s.prepHistory.length&&s.forecastHistory.length&&s.weeks.length===2);throws(()=>decodeBackup({...ref,module:'order'}));throws(()=>decodeBackup({...ref,schema:99}));
+ dailyReport(s,dates[2]);weeklyReport(s,start);same(encodeBackup(s),ref);
+});
+t('certified baseline parity','exact frozen R7 reference hashes and TEST artifact allowlist',()=>{
+ const pinned={'app.mjs':'dbbaeb985fadc364a22cc6a1f35ef07b28933d797bbbf3f89bc1a51529f82233','index.html':'e8114ea83222893bd6a40ce37706737f4aa860ccc47ab45bd87f93e7fb67c693','manifest.webmanifest':'240bbf4fb94e3d778bad94206ccee203f32e14139ff389e1c866a423967dec89','module.mjs':'19c058d12194f781f1836728e3f1b7e33a2b73c9d57db9842b2b6a0a1aec7695','stamp.mjs':'2ca9bba9d1b5faf485f9a61f3912f8ecce98d51f888f9b4194912b2149b184f8','storage.mjs':'9475544ebd750ad6a1fa969fbe3151019c210e700ef3429d0963c85a7e742054','style.css':'a571a495139fd11bd368ac5d02c8f27daf6176ac5ffb984eab9a48e3347d7af0','sw.js':'7fb74d0d17f1cfb195eb40bfdc185ddeaa814dcc074da9b9b7d2fd48946d816b'};
+ for(const [name,hash] of Object.entries(pinned))assert.equal(createHash('sha256').update(readFileSync('tests/reference/certified-test/'+name)).digest('hex'),hash);
+ const m=JSON.parse(readFileSync('_site/asset-manifest.json'));
+ same(m.assets.map(a=>a.path).sort(),['app.mjs','backup.mjs','calculator.mjs','fixtures/forecast.csv','fixtures/next-week.csv','fixtures/replacement.csv','fixtures/sales.csv','icon-180.png','icon-192.png','icon-512.png','icon-maskable-512.png','import.mjs','index.html','manifest.webmanifest','module.mjs','storage.mjs','style.css','sw.js','sw-verify.js','version.json'].sort());
+ for(const path of ['tests','scripts','docs'])assert.equal(existsSync('_site/'+path),false);
+ // All report functionality is within the currently mapped native module assets.
+ assert.match(readFileSync('public/module.mjs','utf8'),/export function reportPDF/);
+});
