@@ -397,6 +397,35 @@ test('Print/PDF: native share receives local File, cancel remains retryable',asy
  await init(p);await p.evaluate(()=>{Object.defineProperty(navigator,'canShare',{configurable:true,value:({files})=>files.length===1&&files[0].type==='application/pdf'});Object.defineProperty(navigator,'share',{configurable:true,value:async({files})=>{window.shared={name:files[0].name,type:files[0].type,size:files[0].size};throw new DOMException('Canceled','AbortError')}})});
  await openReport(p);await p.locator('#report-pdf').click();await expect(p.locator('#report-status')).toContainText('Sharing canceled');expect(await p.evaluate(()=>window.shared)).toEqual({name:'Daily-Prep-'+start+'.pdf',type:'application/pdf',size:expect.any(Number)});await expect(p.locator('#report-pdf')).toBeEnabled();await closeReport(p);
 });
+// iOS Save to Files may turn an additional title/text share field into text.txt.
+for(const kind of ['daily','weekly']){
+ test('Print/PDF: '+kind+' native share contains only one named PDF, no companion text',async({page:p})=>{
+  await init(p);
+  if(kind==='weekly')await nav(p,'Week');
+  await p.evaluate(()=>{
+   Object.defineProperty(navigator,'canShare',{configurable:true,value:data=>{
+    window.shareCapabilityKeys=Object.keys(data).sort();
+    return data.files?.length===1&&data.files[0].type==='application/pdf';
+   }});
+   Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
+    window.sharePayload={keys:Object.keys(data).sort(),files:await Promise.all(data.files.map(async f=>({name:f.name,type:f.type,pdf:await f.text()})))};
+   }});
+  });
+  await openReport(p,kind);
+  await p.locator('#report-pdf').click();
+  await expect(p.locator('#report-status')).toContainText('PDF share sheet completed.');
+  expect(await p.evaluate(()=>window.shareCapabilityKeys)).toEqual(['files']);
+  const payload=await p.evaluate(()=>window.sharePayload);
+  expect(payload.keys).toEqual(['files']);
+  expect(payload.files).toHaveLength(1);
+  const f=payload.files[0];
+  expect(f.name).toBe(kind==='daily'?'Daily-Prep-'+start+'.pdf':'Weekly-Prep-'+start+'-to-'+dates[6]+'.pdf');
+  expect(f.type).toBe('application/pdf');
+  checkPDF(f.pdf,kind==='daily'?612:792,kind==='daily'?792:612);
+  await expect(p.locator('#report-pdf')).toBeEnabled();
+  await closeReport(p);
+ });
+}
 test('Print/PDF: pending input and completion survive export, close and reload',async({page:p})=>{
  await init(p);await done(p,'bacon');await p.locator('#carry-beef').fill('1.25');await openReport(p);let values=await reportText(p).locator('text').allTextContents();const i=values.indexOf('Ground beef');expect(values.slice(i+1,i+3)).toEqual(['1.25','2']);await pdfDownload(p);await closeReport(p);await p.reload();await expect(status(p)).toHaveText('Saved locally');await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=bacon]')).toBeChecked();
 });
