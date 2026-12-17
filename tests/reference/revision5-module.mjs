@@ -1,0 +1,1 @@
+export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.0.0',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Revision 5: unified visual redesign, manual scroll priority and one-shot keyboard focus reveal.'});

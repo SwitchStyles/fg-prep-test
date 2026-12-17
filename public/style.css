@@ -34,3 +34,6 @@ body.keyboard-entry footer{padding-bottom:calc(20px + var(--nav-height) + var(--
 @media(max-width:874px){.app-header{margin-inline:max(12px,env(safe-area-inset-left,0px))}}
 @media(max-width:360px){.app-header{margin-inline:8px;padding:10px}.brand h1{font-size:17px}.bottom-nav{padding-inline:4px}.bottom-nav button{font-size:10px}main{padding-inline:8px}}
 @media print{.bottom-nav,#entry-context,.app-header{display:none!important}main{padding:0!important;max-width:none}body,section{background:white;color:black}footer{display:none}}
+
+/* Rolling date navigation and deliberate import management. */
+.period-controls select{flex:1;min-width:0}.rolling-controls{display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:8px}.rolling-controls button{min-width:0;padding:6px;font-size:13px}.period-label{font-size:13px;color:var(--muted);margin:8px 0 0}.day-select button[aria-current=date]{box-shadow:inset 0 -3px var(--accent)}.day-select button:disabled{background:var(--soft)}#manage-report{width:100%;margin:6px 0}button.danger-action{color:var(--red);border-color:var(--red)}@media print{.period-label{color:#000}}
