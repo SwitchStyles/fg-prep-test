@@ -1,4 +1,4 @@
-import descriptor,{PREP_LABELS,dailyReport,weeklyReport,reportSVG,reportPDF} from './module.mjs';
+import descriptor,{PREP_LABELS,dailyReport,weeklyReport,reportSVG,reportPDF,AFTERNOON_MAPPING,openAfternoonStorage,parsePreProductionFile,legacyFromPreProduction,reviewAfternoonImport,afternoonDemand,afternoonRows,afternoonWeek,afternoonReport,setAfternoonDate,setAfternoonBuffer,setAfternoonCarry,setAfternoonSchedule,saveAfternoonSnapshot,afternoonBackup,restoreAfternoonBackup,afternoonDemoCSV} from './module.mjs';
 import {PRODUCTS,ITEMS,weekDates,nextDate,localToday,forecastSelection,selectReport,deleteReportPlan,deleteReport,clearPrepData,rowsFor,selectDay,changeCarry,setDone,finishDay,reopenDay,setBuffer,setTheme,applyForecast,applySales,weekly,exportWeek} from './calculator.mjs';
 import {parseForecast,parseSales} from './import.mjs';
 import {parseBackup,encodeBackup} from './backup.mjs';
@@ -10,7 +10,7 @@ const fmt=n=>n===null?'—':Number(n.toFixed(4)).toLocaleString('en-US',{maximum
 const money=n=>n===undefined?'Not imported':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const numInput=v=>v===''?null:Number(v);
-let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.1.0',sha:'development',revision:1},onlineReady=false;
+let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.2.0',sha:'development',revision:1},onlineReady=false;
 function tell(message,error=false){status.textContent=message;status.classList.toggle('error',error)}
 const appearanceQuery=matchMedia('(prefers-color-scheme: dark)');
 const systemAppearance=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -72,7 +72,7 @@ function importManagement(){
  return '<section id="import-management"><h2>Import management</h2><p>Dates shared by overlapping reports are stored once and protected when a report is removed.</p>'+(plan?'<label for="manage-report">Saved report to remove</label><select id="manage-report"'+disabled()+'>'+state.weeks.map(w=>'<option value="'+w+'" '+(w===start?'selected':'')+'>'+dateRange(w)+'</option>').join('')+'</select><p id="delete-summary">'+plan.exclusive.length+' exclusive dates will be removed · '+plan.shared.length+' shared dates kept · '+plan.completed.length+' completed dates included.</p><button id="delete-report" class="danger-action"'+disabled()+'>Delete selected report</button>':'<p>No saved ingredient reports.</p>')+'<p>Clearing all prep data removes every forecast, entry, sales amount and history, but keeps appearance and the default beef buffer.</p><button id="clear-prep" class="danger-action"'+(!hasData||busy||failed?' disabled':'')+'>Clear all prep data</button><p class="muted">Both actions require confirmation, download a private backup and save a recovery snapshot. Restore it in Settings if needed.</p></section>';
 }
 function importView(){
- let panel='<section><h2>Import forecast</h2><p>Choose a CSV exported from CrunchTime. Reports are processed only on this device. Use synthetic files during TEST.</p><label for="forecast-file">7-Day Pre-Production Summary</label><input id="forecast-file" type="file" accept=".csv,text/csv"'+disabled()+'><label for="sales-file">Optional sales forecast (display only)</label><input id="sales-file" type="file" accept=".csv,text/csv"'+disabled()+'><p><a href="./fixtures/forecast.csv" download>Download synthetic forecast</a> · <a href="./fixtures/replacement.csv" download>Replacement example</a> · <a href="./fixtures/sales.csv" download>Sales example</a> · <a href="./fixtures/next-week.csv" download>Next week example</a></p></section>';
+ let panel='<section><h2>Import forecast</h2><p>Choose a CSV or Excel Pre-Production report exported from CrunchTime. Reports are processed only on this device. Use synthetic files during TEST.</p><label for="forecast-file">7-Day Pre-Production Summary</label><input id="forecast-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"'+disabled()+'><label for="sales-file">Optional sales forecast (display only)</label><input id="sales-file" type="file" accept=".csv,text/csv"'+disabled()+'><p><a href="./fixtures/forecast.csv" download>Download synthetic forecast</a> · <a href="./fixtures/replacement.csv" download>Replacement example</a> · <a href="./fixtures/sales.csv" download>Sales example</a> · <a href="./fixtures/next-week.csv" download>Next week example</a></p></section>';
  if(!preview)return panel+importManagement();
  const p=preview,dates=Object.keys(p.report.days).sort(),isSales=p.kind==='sales',selection=isSales?null:forecastSelection(state,p.report),canNew=selection?.mode==='new',extend=selection?.mode==='extend',conflict=state.store!==null&&state.store!==p.report.store;
  const missingSelected=!isSales&&selection.missing.some(d=>!p.selected.has(d));
@@ -84,7 +84,11 @@ function importView(){
 function history(){const fmtHist=(h,kind)=>'<details><summary>'+dateLabel(h.date)+' · '+(kind==='prep'?h.reason:'Forecast replaced')+'</summary><p>'+esc(h.at)+'</p><div class="scrolltable"><table><thead><tr><th>Item</th><th>Build to</th><th>On hand</th><th>Prep</th></tr></thead><tbody>'+rowsFor(kind==='prep'?h.day:h.previous).map(r=>'<tr><td>'+r.name+'</td><td>'+fmt(r.build)+'</td><td>'+(r.onHand===null?'0 (assumed)':fmt(r.onHand))+'</td><td>'+fmt(r.prep)+'</td></tr>').join('')+'</tbody></table></div></details>';
  return '<section><h2>Prep history</h2>'+(state.prepHistory.length?[...state.prepHistory].reverse().map(h=>fmtHist(h,'prep')).join(''):'<p>No completed days yet.</p>')+'</section><section><h2>Forecast history</h2>'+(state.forecastHistory.length?[...state.forecastHistory].reverse().map(h=>fmtHist(h,'forecast')).join(''):'<p>No forecast replacements yet.</p>')+'</section>'}
 function settings(){return '<section><h2>Settings</h2><label for="theme">Appearance</label><select id="theme"'+disabled()+'>'+['system','light','dark'].map(t=>'<option '+(state.theme===t?'selected':'')+'>'+t+'</option>').join('')+'</select><h3 style="margin-top:18px">Ground beef</h3><p>17.34 lb per case. Buffer defaults to one case. Changing the default only affects new days unless you explicitly select the current date.</p><label for="buffer">Buffer (cases)</label><input id="buffer" type="number" min="0" max="100" step="any" value="'+state.buffer+'"><label class="done"><input type="checkbox" id="buffer-current" '+(!currentDate()||state.days[currentDate()].completed?'disabled':'')+'> Apply to selected unfinished date</label><button id="save-buffer" class="primary"'+disabled()+'>Save buffer</button></section><section><h2>Backup &amp; recovery</h2><p>Backups contain local data, including forecasts and history. Keep them private. Restore replaces this Prep data only after validation and saves a recovery snapshot.</p><div class="actions"><button id="backup"'+disabled()+'>Export backup</button><button id="recover"'+disabled()+'>Restore recovery snapshot</button></div><label for="restore-file">Restore Prep JSON backup</label><input id="restore-file" type="file" accept=".json,application/json"'+disabled()+'></section><section><h2>Build diagnostics</h2><p>Version '+descriptor.version+' TEST Revision 1</p><p>Commit <code id="build-sha">'+esc(build.sha)+'</code></p><p>Storage: <code>'+DB_NAME+'</code><br>Revision: <span id="storage-revision">'+store.revision+'</span><br>Module contract: '+descriptor.contract+' · Schema: '+descriptor.storageSchema+'<br>Offline: <span id="offline-ready">'+(onlineReady?'Ready':'Preparing')+'</span></p><button id="check-update">Check for update</button> <button id="verify-update">Exercise TEST update</button><p class="muted">Exercise switches the offline cache generation without changing the commit or data. Generation: <span id="cache-generation">'+(registration?.active?.scriptURL?.endsWith('/sw-verify.js')?'Verification':'Normal')+'</span>.</p><p><a href="./version.json">Build identity</a> · <a href="./asset-manifest.json">Asset manifest</a></p></section>'}
-function render(){clearEntryGeometry();theme();nav();app.innerHTML=({daily,weekly:week,import:importView,history,settings}[view])();app.setAttribute('aria-busy',String(busy))}
+function render(){clearEntryGeometry();theme();nav();
+ app.innerHTML=prepMode==='afternoon'?afternoonView():({daily,weekly:week,import:importView,history,settings}[view])();
+ if(prepMode==='morning'&&(view==='daily'||view==='settings'))app.querySelector('h2')?.insertAdjacentHTML('afterend','<div class="actions"><button id="mode-afternoon" type="button">Afternoon prep (TEST)</button></div>');
+ app.setAttribute('aria-busy',String(busy))
+}
 let reportSession=null,reportPreparing=false,reportSharing=false;
 const reportPanel=$('report-panel');
 function reportMessage(msg){$('report-status').textContent=msg}
@@ -95,13 +99,13 @@ async function prepareReport(kind,trigger){
  try{
   // Blur commits any current field; input events already queue valid saves.
   document.activeElement?.blur();
-  const date=currentDate(),start=periodStart();
+  const isAf=prepMode==='afternoon',date=isAf?afState.selected:currentDate(),start=isAf?afState.period:periodStart();
   trigger.disabled=true;
   await store.flush();
   if(failed||busy||view!==(kind==='daily'?'daily':'weekly')||
-    (kind==='daily'?date!==currentDate():start!==periodStart()))throw Error('Selection changed. Try Print / PDF again.');
+    (kind==='daily'?date!==(isAf?afState.selected:currentDate()):start!==(isAf?afState.period:periodStart())))throw Error('Selection changed. Try Print / PDF again.');
   const snapshot=store.data;
-  const report=kind==='daily'?dailyReport(snapshot,date):weeklyReport(snapshot,start);
+  const report=isAf?afternoonReport(afState,kind==='daily'?date:start,kind):kind==='daily'?dailyReport(snapshot,date):weeklyReport(snapshot,start);
   const bytes=reportPDF(report);
   const file=new File([bytes],report.filename,{type:'application/pdf'});
   reportSession={report,file,trigger};
@@ -192,11 +196,13 @@ async function persist(next,message,snapshot=false){
  try{state=await store.save(next,snapshot);tell(message)}catch(e){if(e.message==='Backup already imported')tell(e.message,true);else saveFailure(e)}finally{busy=false;if(!failed)render()}
 }
 function guarded(fn){try{return fn()}catch(e){tell(e.message,true)}}
-function navigate(v){if(busy||failed)return;view=v;preview=null;render()}
+function navigate(v){if(busy||failed)return;view=v;preview=null;afPreview=null;render()}
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-async function readFile(input,kind){if(!input.files?.length)return;const file=input.files[0];try{if(!/\.csv$/i.test(file.name)||file.size>2e6)throw Error('Choose a CSV file under 2 MB');const report=(kind==='sales'?parseSales:parseForecast)(await file.text());const selection=kind==='forecast'?forecastSelection(state,report):null;preview={kind,report,selected:new Set(selection?.mode==='extend'?selection.missing:[]),reopen:new Set()};tell('Report validated. Review dates before applying.');render()}catch(e){preview=null;render();tell(e.message,true)}}
+async function readFile(input,kind){if(!input.files?.length)return;const file=input.files[0];try{if(file.size>4e6||!(kind==='sales'?/\.csv$/i:/\.(csv|xlsx)$/i).test(file.name))throw Error('Choose a supported report under 4 MB');const report=kind==='sales'?parseSales(await file.text()):/\.xlsx$/i.test(file.name)?legacyFromPreProduction(await parsePreProductionFile(file.name,await file.arrayBuffer())):await morningCSV(file);const selection=kind==='forecast'?forecastSelection(state,report):null;preview={kind,report,selected:new Set(selection?.mode==='extend'?selection.missing:[]),reopen:new Set()};tell('Report validated. Review dates before applying.');render()}catch(e){preview=null;render();tell(e.message,true)}}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled||!store)return;guarded(()=>{
  if(b.dataset.view||b.dataset.go)return navigate(b.dataset.view||b.dataset.go);
+ if(b.id==='mode-afternoon'||b.id==='mode-morning')return switchPrepMode(b.id==='mode-afternoon'?'afternoon':'morning');
+ if(b.id.startsWith('af-'))return afClick(b);
  if(b.dataset.zero){
   const t=$('carry-'+b.dataset.zero);
   if(!t||t.disabled)return;
@@ -241,6 +247,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
  }
  })});
 document.addEventListener('change',e=>{const t=e.target;if(!store||busy||failed)return;guarded(()=>{
+ if(t.id.startsWith('af-'))return afChange(t);
  if(t.id==='forecast-file'||t.id==='sales-file')return readFile(t,t.id==='sales-file'?'sales':'forecast');
  if(t.id==='restore-file')return (async()=>{try{const f=t.files[0];if(!f)return;if(!/\.json$/i.test(f.name)||f.size>10e6)throw Error('Choose a Prep JSON backup under 10 MB');const v=parseBackup(await f.text());if(JSON.stringify(v)===JSON.stringify(state))throw Error('Backup already imported');if(confirm('Replace current Prep data? A recovery snapshot will be saved.'))await persist(resetPeriod(v,false),'Backup restored',true)}catch(e){tell(e.message,true)}finally{t.value=''}})();
  if(t.id==='week-select'&&t.value){rollingStart=t.value;followingToday=false;return persist(selectReport(state,t.value),'Week saved')}
@@ -397,8 +404,8 @@ document.addEventListener('keydown',e=>{
 function showWaiting(){const ready=!!(navigator.serviceWorker.controller&&registration?.active&&registration.waiting);$('update').hidden=!ready;return ready}
 async function awaitInstallation(){const worker=registration?.installing;if(!worker)return;await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{worker.removeEventListener('statechange',check);reject(Error('Update installation timed out'))},15000);function check(){if(['installed','activated','redundant'].includes(worker.state)){clearTimeout(timer);worker.removeEventListener('statechange',check);worker.state==='redundant'?reject(Error('Update installation failed')):resolve()}}worker.addEventListener('statechange',check);check()})}
 async function checkUpdate(){try{if(!registration)throw Error('Offline worker is not ready');await registration.update();await awaitInstallation();if(showWaiting())tell('New TEST update ready');else tell('No pending update')}catch(e){showWaiting();tell('Update check unavailable: '+e.message,true)}}
-async function applyUpdate(){try{await store.flush();if(!showWaiting())throw Error('No update waiting');if(!confirm('Install the new TEST build? Saved Prep data will be preserved.'))return;registration.waiting.postMessage({type:'ACTIVATE'});tell('Installing update…')}catch(e){tell(e.message,true)}}
-async function stageVerification(){try{await store.flush();if(!registration?.active||!navigator.serviceWorker.controller)throw Error('Offline worker is not ready');if(registration.waiting||registration.installing)throw Error('An update is already pending');const current=new URL(registration.active.scriptURL).pathname,script=current.endsWith('/sw-verify.js')?'./sw.js':'./sw-verify.js';registration=await navigator.serviceWorker.register(script,{scope:'./',updateViaCache:'none'});observeRegistration();await awaitInstallation();if(showWaiting())tell('TEST verification update ready');else throw Error('Verification update did not become ready')}catch(e){tell(e.message,true)}}
+async function applyUpdate(){try{if(busy)throw Error('Wait for the current save or import');await store.flush();if(!showWaiting())throw Error('No update waiting');if(!confirm('Install the new TEST build? Saved Prep data will be preserved.'))return;registration.waiting.postMessage({type:'ACTIVATE'});tell('Installing update…')}catch(e){tell(e.message,true)}}
+async function stageVerification(){try{if(busy)throw Error('Wait for the current save or import');await store.flush();if(!registration?.active||!navigator.serviceWorker.controller)throw Error('Offline worker is not ready');if(registration.waiting||registration.installing)throw Error('An update is already pending');const current=new URL(registration.active.scriptURL).pathname,script=current.endsWith('/sw-verify.js')?'./sw.js':'./sw-verify.js';registration=await navigator.serviceWorker.register(script,{scope:'./',updateViaCache:'none'});observeRegistration();await awaitInstallation();if(showWaiting())tell('TEST verification update ready');else throw Error('Verification update did not become ready')}catch(e){tell(e.message,true)}}
 function observeRegistration(){registration.addEventListener('updatefound',()=>registration.installing?.addEventListener('statechange',showWaiting));registration.installing?.addEventListener('statechange',showWaiting);showWaiting()}
 async function setupWorker(){if(!('serviceWorker'in navigator))return;try{
  const existing=await navigator.serviceWorker.getRegistration('./'),script=existing?.active?.scriptURL?.endsWith('/sw-verify.js')?'./sw-verify.js':'./sw.js';
@@ -424,10 +431,89 @@ appearanceQuery.addEventListener('change',reconcileSystemAppearance);
 window.addEventListener('focus',reconcileSystemAppearance);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileSystemAppearance()});
 function reconcileCalendar(){
- if(document.hidden||!state||busy||failed||store?.pending||isTextEntry(document.activeElement)||!['daily','weekly'].includes(view))return;
+ if(prepMode==='afternoon'||document.hidden||!state||busy||failed||store?.pending||isTextEntry(document.activeElement)||!['daily','weekly'].includes(view))return;
  const today=localToday();if(today===calendarDay)return;calendarDay=today;
  if(followingToday)showPeriod(today,today,true);
 }
 setInterval(()=>{if(!document.hidden){reconcileSystemAppearance();reconcileCalendar()}},1000);
-window.addEventListener('beforeunload',e=>{if(store?.pending||failed){e.preventDefault();e.returnValue=''}});
-try{store=await openStorage();state=resetPeriod(store.data);try{const r=await fetch('./version.json',{cache:'no-store'});if(r.ok)build=await r.json()}catch{};network();render();tell('Saved locally');setupWorker()}catch(e){failed=true;tell('Storage unavailable: '+e.message,true);app.textContent='Your data has not been reset. Close other Prep windows, or recover from a private backup.'}
+window.addEventListener('beforeunload',e=>{if(store?.pending||busy||failed){e.preventDefault();e.returnValue=''}});
+// Independently persisted TEST afternoon drafts. Morning state and backup remain schema 1.
+let prepMode='morning',afStore=null,afState=null,afPreview=null,afWeekMode='build';
+async function morningCSV(file){const text=await file.text();try{return parseForecast(text)}catch(e){if(!text.includes('Action Daypart'))throw e;return legacyFromPreProduction(await parsePreProductionFile(file.name,new TextEncoder().encode(text)))}}
+async function switchPrepMode(mode){
+ if(busy||failed||reportSession||mode===prepMode)return;
+ busy=true;nav();try{await store.flush();
+  if(mode==='afternoon'){afStore??=await openAfternoonStorage();afState=afStore.data;}
+  prepMode=mode;afPreview=null;preview=null;view='daily';
+  try{localStorage.setItem('fg-prep-test-mode',mode)}catch{}
+  tell(mode==='afternoon'?'Afternoon TEST draft mode - mapping not certified':'Morning prep mode');
+ }catch(e){tell(e.message,true)}finally{busy=false;render()}
+}
+async function persistAf(next,message,recovery=false){
+ if(busy||failed)return;busy=true;nav();app.querySelectorAll('input,button,select,textarea').forEach(el=>el.disabled=true);tell('Saving draft…');
+ try{afState=await afStore.save(next,recovery);tell(message)}catch(e){tell(e.message,true)}finally{busy=false;render()}
+}
+const afDisabled=()=>busy||failed?' disabled':'';
+const afDate=()=>afState.selected??localToday(),afStart=()=>afState.period??afDate();
+const afBanner=()=>'<section class="af-banner"><div class="actions"><button id="mode-morning">Switch to morning prep</button></div><strong>AFTERNOON TEST DRAFT — not certified</strong><p>4 PM to 4 PM candidate: current-date Lunch action + next-date Morning action. Bacon stays same-date morning. Drafts must not be used for employee prep instructions.</p></section>';
+function afPicker(){const d=afDate(),start=afStart(),dates=weekDates(start);
+ return '<label for="af-date">Prep date</label><input id="af-date" type="date" min="2000-01-01" max="2100-12-31" value="'+d+'"><div class="controls rolling-controls"><button id="af-prev">‹ Earlier</button><button id="af-today">Today</button><button id="af-next">Later ›</button></div><p>'+dateRange(start)+'</p><div class="day-select" aria-label="Afternoon draft dates">'+dates.map(x=>{let q=afternoonDemand(afState,x);return '<button id="af-select-'+x+'" aria-pressed="'+(x===d)+'">'+dateLabel(x).split(',')[0]+'<br>'+x.slice(5)+(q.ready?' ✓':' —')+'</button>'}).join('')+'</div>'}
+function afIssue(q){return q.issues.length?'<p class="warning">'+q.issues.map(esc).join(' · ')+'</p>':''}
+function afDaily(){
+ const d=afDate(),q=afternoonDemand(afState,d),rows=afternoonRows(afState,d),has=rows.some(r=>r.prep!==null);
+ return '<section><h2>Afternoon daily draft</h2>'+afPicker()+'<h3>'+dateLabel(d)+' 4 PM to '+dateLabel(q.tomorrow)+' 4 PM</h3><p>'+ (q.ready?'Afternoon source coverage complete (uncertified)':'Afternoon incomplete or not scheduled')+' · Bacon '+(q.baconReady?'available':'unavailable')+'</p>'+afIssue(q)+'<p>Draft buffers: beef '+fmt(afState.beefBuffer)+' cases; potatoes '+fmt(afState.potatoBuffer)+' bags. Blank draft on hand = 0.</p><div class="actions"><button id="af-daily-report"'+(!has?' disabled':'')+'>Draft Print / PDF</button><button id="af-snapshot"'+(!has?' disabled':'')+'>Save draft snapshot</button></div><details><summary>Production action quantities and source dates</summary><div class="scrolltable"><table><thead><tr><th>Product</th><th>Lunch '+d+'</th><th>Morning '+q.tomorrow+'</th><th>Combined</th><th>Source unit</th></tr></thead><tbody>'+PRODUCTS.filter(p=>p.id!=='P00001').map(p=>'<tr><th>'+esc(p.name)+'</th><td>'+esc(q.parts.dinner?.[p.id]??'—')+'</td><td>'+esc(q.parts.opening?.[p.id]??'—')+'</td><td>'+esc(q.quantities[p.id]??'—')+'</td><td>'+esc(p.unit)+'</td></tr>').join('')+'</tbody></table></div><p>Bacon '+d+': '+esc(q.quantities.P00001??'—')+' pounds (same-day total).</p>'+[d,q.tomorrow].map(x=>'<p>'+x+': '+(afState.dates[x]?.split?esc(afState.dates[x].split.stamp+' · '+afState.dates[x].split.source):'No split forecast')+(afState.dates[x]?.summary?' · Summary '+esc(afState.dates[x].summary.stamp):'')+'</p>').join('')+'</details></section><div class="items">'+rows.map(r=>'<article class="item" data-af-item="'+r.id+'"><header><h3>'+esc(r.name)+'</h3><small>'+esc(r.unit)+'</small></header><div class="numbers"><label>Build to<strong data-af-build="'+r.id+'">'+fmt(r.build)+'</strong></label><label>Draft on hand<input id="af-carry-'+r.id+'" type="number" min="0" max="100000000" step="any" inputmode="decimal" aria-label="'+esc(r.name)+' draft on hand" value="'+(r.onHand??'')+'"'+(r.fixed||r.build===null?' disabled':'')+'></label><label class="prep">Draft prep<strong data-af-prep="'+r.id+'">'+fmt(r.prep)+'</strong></label></div></article>').join('')+'</div>';
+}
+function afWeek(){
+ const start=afStart(),dates=weekDates(start),qs=dates.map(d=>afternoonDemand(afState,d)),rows=afternoonWeek(afState,start,afWeekMode);
+ return '<section><h2>Afternoon weekly draft</h2>'+afPicker()+'<p id="af-coverage">'+qs.filter(q=>q.ready).length+' of 7 complete afternoon windows · '+qs.filter(q=>q.baconReady).length+' same-date bacon totals. A full week needs eight source dates.</p><div class="controls"><button id="af-build" aria-pressed="'+(afWeekMode==='build')+'">Build to</button><button id="af-required" aria-pressed="'+(afWeekMode==='prep')+'">Draft prep</button></div><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+d.slice(5)+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+rows.map(r=>'<tr><th>'+esc(r.name)+' <small>'+esc(r.unit)+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'</tbody></table></div><p>— = missing or blocked; no assumed zero. Weekly PDF always uses build-to quantities.</p><div class="actions"><button id="af-week-report"'+(!rows.some(r=>r.values.some(v=>v!==null))?' disabled':'')+'>Draft Print / PDF</button><button id="af-csv"'+(!rows.some(r=>r.values.some(v=>v!==null))?' disabled':'')+'>Export TEST draft CSV</button></div></section>';
+}
+function afImport(){
+ let out='<section><h2>Afternoon report import</h2><p>Use the unsummarized 7-Day Pre-Production Summary. Select one or multiple XLSX or CSV exports. Files are parsed on-device; only use synthetic/non-operational data in TEST. Summarized reports can supply same-date bacon, not a fabricated action split.</p><label for="af-files">CrunchTime reports</label><input id="af-files" type="file" multiple accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"><div class="actions"><button id="af-demo-a">Download synthetic report A</button><button id="af-demo-b">Download overlapping sample B</button></div><p>Saved source dates: '+Object.keys(afState.dates).length+'</p></section>';
+ if(afPreview){
+  const {counts,issues,changes,next}=afPreview;
+  out+='<section id="af-preview"><h3>Review import</h3><p id="af-counts">'+counts.added+' new · '+counts.identical+' identical · '+counts.revised+' revised · '+counts.older+' older skipped · '+counts.conflicts+' conflicts (date snapshots)</p><p>Identical quantities are never added twice. A revised complete date snapshot replaces the older one only after approval.</p>'+issues.map(x=>'<p class="warning">'+esc(x)+'</p>').join('')+'<div class="scrolltable"><table><thead><tr><th>Source date</th><th>Type</th><th>Previous generation</th><th>New generation</th></tr></thead><tbody>'+changes.map(c=>'<tr><td>'+c.date+'</td><td>'+c.kind+'</td><td>'+esc(c.before?.stamp??'New')+'</td><td>'+esc(c.after.stamp)+'</td></tr>').join('')+'</tbody></table></div><p>Revisions affect the corresponding morning bacon date and dependent afternoon draft windows. Existing draft snapshots and manually entered on-hand values are preserved.</p><div class="actions"><button id="af-apply"'+(!next||!changes.length?' disabled':'')+'>Apply reviewed import</button><button id="af-cancel">Cancel</button></div></section>';
+ }
+ return out;
+}
+function afSettings(){
+ const d=afDate(),sc=afState.schedule[d];
+ return '<section><h2>Afternoon draft settings</h2><p>Mapping: '+AFTERNOON_MAPPING.version+' · NOT CERTIFIED. No settings or backup can activate operational use.</p><label for="af-beef">Beef buffer (cases)</label><input type="number" id="af-beef" min="0" max="100" step="any" value="'+afState.beefBuffer+'"><label for="af-potato">Potato buffer (50 lb bags)</label><input type="number" id="af-potato" min="0" max="100" step="any" value="'+afState.potatoBuffer+'"><button id="af-buffers">Save draft buffers</button><h3>Verified schedule for '+d+'</h3>'+afPicker()+'<label for="af-schedule">Schedule status</label><select id="af-schedule">'+[['normal','Normal or unverified'],['closed','Confirmed fully closed'],['early-before4','Confirmed close at or before 4 PM'],['shortened','Confirmed modified hours (nonempty windows)']].map(([v,n])=>'<option value="'+v+'" '+((sc?.kind??'normal')===v?'selected':'')+'>'+n+'</option>').join('')+'</select><label for="af-note">Verified schedule / source note</label><input id="af-note" type="text" maxlength="200" value="'+esc(sc?.note??'')+'"><button id="af-save-schedule">Save verified schedule</button><p>Closures never invent demand or carry production across a closed shift; conflicting forecasts are blocked. First transition requires an approved manager plan for opening coverage and usable carryover.</p></section><section><h2>Afternoon backup &amp; recovery</h2><p>Separate from morning-mode backups. Keep both private. Mode changes leave all old records intact.</p><div class="actions"><button id="af-backup">Export afternoon draft backup</button><button id="af-recover">Restore last recovery snapshot</button></div><label for="af-restore">Restore afternoon draft JSON</label><input id="af-restore" type="file" accept=".json,application/json"></section>'+settings();
+}
+function afHistory(){return '<section><h2>Afternoon draft history</h2><p>Snapshots are not completed production instructions.</p>'+afState.snapshots.slice().reverse().map(x=>'<details><summary>'+x.date+' · TEST draft snapshot</summary><p>'+esc(x.at)+'</p><div class="scrolltable"><table><tbody>'+x.report.rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>').join('')+'<h3>Import audit</h3>'+afState.audit.slice().reverse().map(x=>'<details><summary>'+esc(x.at)+' · '+x.changes.length+' date revisions</summary>'+x.reports.map(r=>'<p>'+esc(r.source)+' · '+esc(r.stamp)+' · '+r.kind+'</p>').join('')+'</details>').join('')+'</section>'}
+function afternoonView(){return afBanner()+({daily:afDaily,weekly:afWeek,import:afImport,history:afHistory,settings:afSettings}[view])()}
+async function afReadFiles(t){
+ if(!t.files?.length)return;busy=true;nav();afPreview=null;
+ try{const files=[...t.files];if(files.length>20)throw Error('Select up to 20 reports');const reports=[];for(const f of files){if(f.size>4e6)throw Error('Report exceeds 4 MB');reports.push(await parsePreProductionFile(f.name,await f.arrayBuffer()))}
+ const review=reviewAfternoonImport(afState,reports);if(state.store&&state.store!==reports[0].store)throw Error('Report store does not match morning calculator');
+ afPreview=review;tell('Review forecast snapshots before applying.');
+ }catch(e){tell(e.message,true)}finally{busy=false;render()}
+}
+async function afChange(t){
+ try{
+ if(t.id==='af-files')return afReadFiles(t);
+ if(t.id==='af-date'&&t.value)return persistAf(setAfternoonDate(afState,t.value),'Draft date saved');
+ if(t.id.startsWith('af-carry-')){if(!t.validity.valid)throw Error('Enter a valid on-hand amount');return persistAf(setAfternoonCarry(afState,afDate(),t.id.slice(9),numInput(t.value)),'Draft carryover saved')}
+ if(t.id==='af-restore'){const f=t.files?.[0];if(!f)return;if(f.size>10e6||!/\.json$/i.test(f.name))throw Error('Choose an afternoon JSON backup under 10 MB');const next=restoreAfternoonBackup(JSON.parse(await f.text()));if(afState.store&&next.store&&afState.store!==next.store||state.store&&next.store&&state.store!==next.store)throw Error('Backup store mismatch');if(confirm('Replace afternoon draft data only? A recovery snapshot is retained.'))return persistAf(next,'Afternoon draft backup restored',true)}
+ }catch(e){tell(e.message,true)}
+}
+async function afClick(b){
+ try{
+ if(prepMode!=='afternoon'||busy||failed)return;
+ const id=b.id,d=afDate(),start=afStart();
+ if(id.startsWith('af-select-'))return persistAf(setAfternoonDate(afState,id.slice(10),start),'Draft date saved');
+ if(id==='af-prev'||id==='af-next'||id==='af-today'){const date=id==='af-today'?localToday():nextDate(start,id==='af-prev'?-7:7);return persistAf(setAfternoonDate(afState,date),'Draft date saved')}
+ if(id==='af-demo-a'||id==='af-demo-b')return download('SYNTHETIC-afternoon-'+id.at(-1)+'.csv',afternoonDemoCSV(id.endsWith('a')?0:1),'text/csv');
+ if(id==='af-cancel'){afPreview=null;render();return tell('Import canceled. No data changed.')}
+ if(id==='af-apply'){if(!afPreview?.next||!afPreview.changes.length)throw Error('Resolve import conflicts first');const next=afPreview.next;afPreview=null;view='daily';return persistAf(next,'Reviewed forecast imported',true)}
+ if(id==='af-build'||id==='af-required'){afWeekMode=id==='af-build'?'build':'prep';return render()}
+ if(id==='af-daily-report'||id==='af-week-report')return prepareReport(id==='af-daily-report'?'daily':'weekly',b);
+ if(id==='af-snapshot')return persistAf(saveAfternoonSnapshot(afState,d),'TEST draft snapshot saved',true);
+ if(id==='af-buffers')return persistAf(setAfternoonBuffer(afState,numInput($('af-beef').value),numInput($('af-potato').value)),'Draft buffers saved',true);
+ if(id==='af-save-schedule'){if($('af-schedule').value!=='normal'&&!confirm('Confirm this schedule is verified for the selected business date. Nonzero source conflicts will be blocked.'))return;return persistAf(setAfternoonSchedule(afState,d,$('af-schedule').value,$('af-note').value),'Draft schedule saved',true)}
+ if(id==='af-backup')return download('prep-afternoon-TEST-draft.json',JSON.stringify(afternoonBackup(afState),null,2),'application/json');
+ if(id==='af-recover'){const next=await afStore.recovery();if(!next)return tell('No afternoon recovery snapshot',true);if(confirm('Restore the last afternoon recovery snapshot?'))return persistAf(next,'Afternoon recovery restored',true)}
+ if(id==='af-csv'){const r=afternoonWeek(afState,start,afWeekMode),lines=[['UNCERTIFIED TEST DRAFT - NOT FOR OPERATIONAL PREP','Unit',...weekDates(start),'Total'],...r.map(x=>[x.name,x.unit,...x.values.map(y=>y??''),x.total??''])];return download('TEST-DRAFT-afternoon-'+start+'.csv',lines.map(x=>x.map(y=>'"'+String(y).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n','text/csv')}
+ }catch(e){tell(e.message,true)}
+}
+try{store=await openStorage();state=resetPeriod(store.data);try{if(localStorage.getItem('fg-prep-test-mode')==='afternoon'){afStore=await openAfternoonStorage();afState=afStore.data;prepMode='afternoon'}}catch{prepMode='morning'};try{const r=await fetch('./version.json',{cache:'no-store'});if(r.ok)build=await r.json()}catch{};network();render();tell('Saved locally');setupWorker()}catch(e){failed=true;tell('Storage unavailable: '+e.message,true);app.textContent='Your data has not been reset. Close other Prep windows, or recover from a private backup.'}
+

@@ -65,3 +65,10 @@ body.report-open{overflow:hidden}
  body.report-open .report-page{display:block!important;width:8.5in!important;height:11in!important;min-width:0!important;box-shadow:none!important;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}
  body.report-open #report-panel[data-orientation=landscape] .report-page{width:11in!important;height:8.5in!important;min-width:0!important}
 }
+
+
+/* TEST afternoon status remains visible in either appearance. */
+.af-banner{border-inline-start:4px solid #c41e32;margin-bottom:12px}
+.af-banner p{margin-bottom:0}
+.af-banner strong{color:var(--text);letter-spacing:.01em}
+[data-af-item] input{min-width:0;width:100%}

@@ -1,4 +1,4 @@
-export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.1.0',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Revision 1: daily and weekly Print / PDF, offline exports and native sharing; unchanged calculation and storage contracts.'});
+export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.2.0',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Revision 1: isolated afternoon candidate drafts, reviewed XLSX/CSV imports, preserved morning contract. Operational mapping not certified.'});
 // Presentation only; canonical calculator units, quantities and exports remain unchanged.
 export const PREP_LABELS=Object.freeze(Object.fromEntries([
  ['bacon','Sheets',''],
@@ -113,4 +113,269 @@ export function reportPDF(r){
  const xref=doc.length;
  doc+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
  return new TextEncoder().encode(doc);
+}
+
+
+// Afternoon prep: isolated TEST-only candidate. Never derive an operational
+// consumption mapping from the report action labels. Certification requires a
+// future reviewed code/configuration release; no settings or backup can unlock it.
+import {PRODUCTS,ITEMS,ceil,emptyCarry,emptyDone,nextDate,cleanText,num,plain,quantities} from './calculator.mjs';
+import {readCSV} from './import.mjs';
+export const AFTERNOON_MAPPING=Object.freeze({version:'candidate-1',certified:false,dinner:'Lunch',opening:'Morning'});
+const ids=PRODUCTS.map(x=>x.id),idset=new Set(ids),aid='P00001',potato='P00012';
+const afFail=m=>{throw Error(m)},afClone=x=>structuredClone(x);
+const afExact=(x,keys)=>plain(x)&&Object.keys(x).sort().join('|')===keys.slice().sort().join('|');
+const afDate=d=>typeof d==='string'&&dateKey(d)===d;
+const afStamp=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(s)&&afDate(s.slice(0,10))&&Number(s.slice(11,13))<24&&Number(s.slice(14,16))<60&&Number(s.slice(17,19))<60;
+const afDecimal=v=>{
+ const s=String(v).trim();
+ if(!/^(?:(?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.\d{1,8})?$/.test(s))afFail('Invalid source quantity');
+ const [whole,frac='']=s.replaceAll(',','').split('.');
+ if(!num(Number(whole+'.'+(frac||'0'))))afFail('Quantity out of range');
+ return String(BigInt(whole))+(frac.replace(/0+$/,'')?'.'+frac.replace(/0+$/,''):'');
+};
+const afScale=100000000n;
+const afInt=s=>{const [w,f='']=afDecimal(s).split('.');return BigInt(w)*afScale+BigInt(f.padEnd(8,'0'))};
+export const addSource=(a,b)=>{const n=afInt(a)+afInt(b);return afDecimal(String(n/afScale)+'.'+String(n%afScale).padStart(8,'0'))};
+const sameValues=(a,b)=>ids.every(id=>a[id]===b[id]);
+const zeroValues=()=>Object.fromEntries(ids.map(id=>[id,'0']));
+const valuesValid=v=>afExact(v,ids)&&ids.every(id=>typeof v[id]==='string'&&afDecimal(v[id])===v[id]);
+const totalSplit=s=>Object.fromEntries(ids.map(id=>[id,addSource(s.Morning[id],s.Lunch[id])]));
+const keyDate=v=>{
+ if(typeof v==='number'||/^\d{5}(?:\.0+)?$/.test(String(v))) {
+  const n=Number(v);if(!Number.isInteger(n)||n<36526||n>73415)afFail('Invalid Excel date');
+  return dateKey(new Date(Date.UTC(1899,11,30)+n*86400000).toISOString().slice(0,10));
+ }
+ return dateKey(String(v).trim());
+};
+function stampDate(v){
+ if(typeof v==='number'||/^\d{5}(?:\.\d+)?$/.test(String(v))){
+  const n=Number(v);if(!Number.isFinite(n)||n<36526||n>73415)afFail('Invalid report generation timestamp');
+  const s=new Date(Date.UTC(1899,11,30)+Math.round(n*86400)*1000).toISOString().slice(0,19);
+  if(!afStamp(s))afFail('Invalid report generation timestamp');return s;
+ }
+ const s=String(v).trim(),m=s.match(/^(\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d\d-\d\d)[ T](\d{1,2}):(\d\d)(?::(\d\d))?(?:\s*(AM|PM))?$/i);
+ if(!m)afFail('Missing or ambiguous report generation timestamp');
+ let h=Number(m[2]);if(m[5]){if(h<1||h>12)afFail('Invalid report timestamp');h=h%12+(m[5].toUpperCase()==='PM'?12:0)}
+ const out=dateKey(m[1])+'T'+String(h).padStart(2,'0')+':'+m[3]+':'+(m[4]??'00');
+ if(!afStamp(out))afFail('Invalid report generation timestamp');return out;
+}
+export function parsePreProductionRows(rows,source,digest){
+ if(!Array.isArray(rows)||rows.length<3||rows.length>170||!cleanText(source,200)||!/^([0-9a-f]{64})$/.test(digest))afFail('Invalid report provenance');
+ const metadata=rows[0].filter(v=>String(v??'').trim()!=='');
+ if(metadata.length!==3||String(metadata[1]).trim()!=='7-Day Pre-Production Summary'||!cleanText(String(metadata[0]).trim(),200))afFail('Wrong or missing report metadata');
+ const store=String(metadata[0]).trim(),stamp=stampDate(metadata[2]),head=rows[1].map(v=>String(v??'').trim());
+ const kind=head.includes('Action Daypart')?'split':'summary';
+ const expected=['Action Date','Product Number','Product Name','Quantity','Inv. Unit','Special Instruction','Time (Hours)',...(kind==='split'?['Action Daypart']:[])];
+ const actual=head.filter(Boolean);if(actual.length!==expected.length||new Set(actual).size!==actual.length||expected.some(k=>!actual.includes(k)))afFail('Invalid Pre-Production columns');
+ const ix=Object.fromEntries(expected.map(k=>[k,head.indexOf(k)])),days={};
+ let filterSeen=false;
+ for(const row of rows.slice(2)){
+  const nonempty=row.filter(v=>String(v??'').trim()!=='');
+  if(!nonempty.length)continue;
+  if(nonempty.length===1&&/^Summarize by Action Date:/.test(String(nonempty[0]))){
+   if(filterSeen||!new RegExp('^Summarize by Action Date: '+(kind==='split'?'No':'Yes')+';\\s*Filter By: Category: Food COGS - Food;\\s*$').test(String(nonempty[0]).trim()))afFail('Inconsistent report summary/category');
+   filterSeen=true;continue;
+  }
+  if(filterSeen||row.some((v,i)=>String(v??'').trim()!==''&&!head[i]))afFail('Unexpected report data');
+  const get=k=>String(row[ix[k]]??'').trim(),d=keyDate(get('Action Date')),id=get('Product Number'),p=PRODUCTS.find(v=>v.id===id);
+  if(!p||!idset.has(id))afFail('Unknown product');
+  if(get('Inv. Unit')!==p.unit||!get('Product Name'))afFail('Invalid product name or unit');
+  if(get('Special Instruction')&&!['7-Day Report'].includes(get('Special Instruction')))afFail('Unsupported special instruction; review report');
+  if(get('Time (Hours)'))afDecimal(get('Time (Hours)'));
+  const q=afDecimal(get('Quantity')),action=kind==='split'?get('Action Daypart'):'total';
+  if(!['Morning','Lunch','total'].includes(action)||kind==='split'&&action==='total')afFail('Unknown production action');
+  const day=days[d]??(days[d]={}),part=day[action]??(day[action]={});if(Object.hasOwn(part,id))afFail('Duplicate product/date/action');part[id]=q;
+ }
+ const dates=Object.keys(days).sort();if(dates.length!==7||dates.some((d,i)=>d!==nextDate(dates[0],i)))afFail('Expected seven consecutive source dates');
+ for(const d of dates){const keys=kind==='split'?['Morning','Lunch']:['total'];if(!afExact(days[d],keys)||keys.some(k=>!valuesValid(days[d][k])))afFail('Missing product or action for '+d);}
+ return {store,stamp,kind,digest,source,days};
+}
+const decoder=new TextDecoder('utf-8',{fatal:true});
+const crcTable=Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+const crc32=bytes=>{let n=0xffffffff;for(const b of bytes)n=crcTable[(n^b)&255]^(n>>>8);return (n^0xffffffff)>>>0};
+export async function unzipPrep(input){
+ const b=input instanceof Uint8Array?input:new Uint8Array(input);
+ if(b.length<22||b.length>4e6)afFail('Choose an XLSX under 4 MB');
+ const v=new DataView(b.buffer,b.byteOffset,b.byteLength),u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
+ let e=-1;for(let i=b.length-22;i>=Math.max(0,b.length-65557);i--)if(u32(i)===0x06054b50&&i+22+u16(i+20)===b.length){e=i;break}
+ if(e<0||u16(e+4)||u16(e+6)||u16(e+8)!==u16(e+10))afFail('Invalid or multi-disk XLSX');
+ const count=u16(e+10),size=u32(e+12),start=u32(e+16);if(!count||count>128||start+size!==e)afFail('Invalid ZIP directory');
+ const files=new Map();let pos=start,total=0;
+ for(let i=0;i<count;i++){
+  if(pos+46>e||u32(pos)!==0x02014b50)afFail('Invalid ZIP entry');
+  const flags=u16(pos+8),method=u16(pos+10),crc=u32(pos+16),packed=u32(pos+20),unpacked=u32(pos+24),nl=u16(pos+28),el=u16(pos+30),cl=u16(pos+32),offset=u32(pos+42);
+  if(flags&1||![0,8].includes(method)||pos+46+nl+el+cl>e||offset+30>start||unpacked>4e6||(total+=unpacked)>12e6)afFail('Unsupported or oversized ZIP entry');
+  const name=decoder.decode(b.subarray(pos+46,pos+46+nl));pos+=46+nl+el+cl;
+  if(!/^[A-Za-z0-9_./-]+$/.test(name.replaceAll('[','').replaceAll(']',''))||name.split('/').includes('..')||name.startsWith('/')||files.has(name)||u32(offset)!==0x04034b50||u16(offset+8)!==method)afFail('Invalid ZIP path or local header');
+  const begin=offset+30+u16(offset+26)+u16(offset+28);
+  if(begin+packed>start)afFail('Invalid ZIP data');
+  const data=b.subarray(begin,begin+packed);let out=data;
+  if(method===8){
+   if(typeof DecompressionStream!=='function')afFail('XLSX decompression unavailable: export CSV instead');
+   const reader=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(),chunks=[];let len=0;
+   try{for(;;){const r=await reader.read();if(r.done)break;if((len+=r.value.length)>unpacked)afFail('ZIP expanded beyond declared size');chunks.push(r.value)}}finally{await reader.cancel().catch(()=>{})}
+   out=new Uint8Array(len);let at=0;for(const chunk of chunks){out.set(chunk,at);at+=chunk.length}
+  }
+  if(out.length!==unpacked||crc32(out)!==crc)afFail('Corrupt ZIP entry');
+  files.set(name,out);
+ }
+ if(pos!==e)afFail('Invalid ZIP central directory length');return files;
+}
+const afXML=s=>{if(/<!DOCTYPE|<!ENTITY/i.test(s))afFail('Unsafe workbook XML');return s};
+const unXML=s=>s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(_,k)=>k[0]==='#'?String.fromCodePoint(k[1].toLowerCase()==='x'?parseInt(k.slice(2),16):Number(k.slice(1))):({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"}[k.toLowerCase()]));
+const attr=(s,n)=>unXML(s.match(new RegExp('(?:^|\\s)'+n+'="([^"]*)"'))?.[1]??'');
+const xmlText=s=>[...s.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>unXML(m[1])).join('');
+export function workbookRows(files){
+ const get=n=>{if(!files.has(n))afFail('Missing workbook member');return afXML(decoder.decode(files.get(n)))};
+ const workbook=get('xl/workbook.xml'),rels=get('xl/_rels/workbook.xml.rels'),sheets=[...workbook.matchAll(/<sheet\s([^>]*?)\/?\s*>/g)];
+ if(sheets.length!==1||attr(sheets[0][1],'name')!=='7-Day Pre-Production Summary'||/date1904="(?:1|true)"/i.test(workbook))afFail('Unexpected workbook sheet or date system');
+ const rid=attr(sheets[0][1],'r:id'),rel=[...rels.matchAll(/<Relationship\s([^>]*?)\/?\s*>/g)].find(m=>attr(m[1],'Id')===rid);
+ if(!rel||attr(rel[1],'TargetMode')||!attr(rel[1],'Type').endsWith('/worksheet'))afFail('Invalid worksheet relationship');
+ const target=attr(rel[1],'Target').replace(/^\/xl\//,'').replace(/^xl\//,'');
+ if(!/^worksheets\/sheet\d+\.xml$/.test(target))afFail('Unexpected worksheet path');
+ const strings=files.has('xl/sharedStrings.xml')?[...get('xl/sharedStrings.xml').matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(m=>xmlText(m[1])):[];
+ const sheet=get('xl/'+target),rows=[];
+ if(/<f(?:\s|>)/.test(sheet))afFail('Formula cells are not accepted');
+ for(const row of sheet.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)){
+  const rn=Number(attr(row[1],'r'));if(!Number.isInteger(rn)||rn<1||rn>170||rows[rn-1])afFail('Unexpected worksheet row');
+  const r=[],seen=new Set();
+  for(const m of row[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
+   const ref=attr(m[1],'r').match(/^([A-Z]{1,2})(\d+)$/);if(!ref||Number(ref[2])!==rn)afFail('Invalid cell address');
+   let col=0;for(const ch of ref[1])col=col*26+ch.charCodeAt(0)-64;if(col>32||seen.has(col))afFail('Unexpected worksheet column');seen.add(col);
+   const type=attr(m[1],'t'),body=m[2]??'',raw=unXML(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)?.[1]??'');
+   let value=raw;if(type==='inlineStr')value=xmlText(body);else if(type==='s'){if(!/^\d+$/.test(raw)||Number(raw)>=strings.length)afFail('Invalid shared string');value=strings[Number(raw)]}else if(!['','n','str'].includes(type))afFail('Unsupported workbook cell type');
+   r[col-1]=value;
+  }
+  rows[rn-1]=Array.from({length:r.length},(_,i)=>r[i]??'');
+ }
+ if(!rows.length||rows.some(r=>!r))afFail('Missing worksheet rows');return rows;
+}
+export async function parsePreProductionFile(name,input){
+ const b=input instanceof Uint8Array?input:new Uint8Array(input);if(b.length>4e6||!b.length)afFail('Report file size invalid');
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),n=>n.toString(16).padStart(2,'0')).join('');
+ const rows=/\.xlsx$/i.test(name)?workbookRows(await unzipPrep(b)):/\.csv$/i.test(name)?readCSV(decoder.decode(b)):afFail('Choose an XLSX or CSV report');
+ return parsePreProductionRows(rows,name,digest);
+}
+export function legacyFromPreProduction(r){
+ return {store:r.store,source:r.stamp,start:Object.keys(r.days).sort()[0],days:Object.fromEntries(Object.entries(r.days).map(([d,q])=>[d,Object.fromEntries(Object.entries(r.kind==='split'?totalSplit(q):q.total).map(([id,v])=>[id,Number(v)]))]))};
+}
+const AP_KEYS=['schema','store','dates','carry','schedule','snapshots','audit','beefBuffer','potatoBuffer','selected','period'];
+export const initialAfternoon=()=>({schema:1,store:null,dates:{},carry:{},schedule:{},snapshots:[],audit:[],beefBuffer:1,potatoBuffer:1,selected:null,period:null});
+function entryValid(r,k){return afExact(r,['stamp','digest','source','values'])&&afStamp(r.stamp)&&/^[0-9a-f]{64}$/.test(r.digest)&&cleanText(r.source,200)&&(k==='split'?afExact(r.values,['Morning','Lunch'])&&valuesValid(r.values.Morning)&&valuesValid(r.values.Lunch):valuesValid(r.values.total)&&afExact(r.values,['total']))}
+const afItems=ITEMS.filter(i=>i.id!=='potatoPM');
+const afEditable=afItems.filter(i=>!i.fixed).map(i=>i.id);
+export function validateAfternoon(s){
+ if(!afExact(s,AP_KEYS)||s.schema!==1||s.store!==null&&!cleanText(s.store,200)||!plain(s.dates)||!plain(s.carry)||!plain(s.schedule)||!Array.isArray(s.snapshots)||!Array.isArray(s.audit)||!num(s.beefBuffer,100)||!num(s.potatoBuffer,100)||s.selected!==null&&!afDate(s.selected)||s.period!==null&&!afDate(s.period)||Object.keys(s.dates).length>3660||s.snapshots.length>1000||s.audit.length>1000)afFail('Invalid afternoon draft state');
+ for(const [d,r] of Object.entries(s.dates)){
+  if(!afDate(d)||!plain(r)||!Object.keys(r).length||Object.keys(r).some(k=>!['split','summary'].includes(k)||!entryValid(r[k],k)))afFail('Invalid source snapshot');
+ }
+ for(const [d,values] of Object.entries(s.carry))if(!afDate(d)||!plain(values)||Object.entries(values).some(([id,v])=>!afEditable.includes(id)||v!==null&&!num(v)))afFail('Invalid draft carryover');
+ for(const [d,sc] of Object.entries(s.schedule))if(!afDate(d)||!afExact(sc,['kind','note'])||!['closed','early-before4','shortened'].includes(sc.kind)||!cleanText(sc.note,200)||!sc.note.trim())afFail('Invalid verified schedule override');
+ for(const a of s.audit){if(!afExact(a,['at','reports','changes'])||!cleanText(a.at,60)||!Array.isArray(a.reports)||!Array.isArray(a.changes)||a.reports.length>20||a.changes.length>140)afFail('Invalid import audit');for(const r of a.reports){if(!afExact(r,['store','stamp','kind','source','digest','days'])||r.store!==s.store||!['split','summary'].includes(r.kind)||!plain(r.days)||Object.keys(r.days).length!==7||Object.entries(r.days).some(([d,values])=>!afDate(d)||!entryValid({stamp:r.stamp,digest:r.digest,source:r.source,values},r.kind)))afFail('Invalid archived report')}for(const c of a.changes)if(!afExact(c,['date','kind','before','after'])||!afDate(c.date)||!['split','summary'].includes(c.kind)||c.before!==null&&!entryValid(c.before,c.kind)||!entryValid(c.after,c.kind))afFail('Invalid import change')}
+ for(const x of s.snapshots)if(!afExact(x,['date','at','report'])||!afDate(x.date)||!cleanText(x.at,60)||!plain(x.report)||x.report.kind!=='daily'||x.report.date!==x.date||x.report.title!=='TEST DRAFT - AFTERNOON PREP'||!Array.isArray(x.report.rows)||x.report.rows.length!==afItems.length||x.report.rows.some(r=>!Array.isArray(r)||r.length!==4||r.some(v=>typeof v!=='string'||v.length>150))||!Array.isArray(x.report.notes)||!Array.isArray(x.report.headers)||x.report.width!==612||x.report.height!==792||x.report.filename!=='TEST-DRAFT-Afternoon-Prep-'+x.date+'.pdf')afFail('Invalid historical draft');
+ if(Object.keys(s.dates).length&&s.store===null||s.store===null&&s.audit.length)afFail('Missing store identity');
+ if(JSON.stringify(s).length>9e6)afFail('Afternoon draft storage exceeds backup size; export existing backup before continuing');
+ return afClone(s);
+}
+const entrySame=(a,b,k)=>k==='split'?sameValues(a.values.Morning,b.values.Morning)&&sameValues(a.values.Lunch,b.values.Lunch):sameValues(a.values.total,b.values.total);
+export function reviewAfternoonImport(state,reports,at=new Date().toISOString()){
+ const s=validateAfternoon(state),counts={added:0,identical:0,revised:0,older:0,conflicts:0},changes=[],issues=[];
+ if(!Array.isArray(reports)||!reports.length||reports.length>20)afFail('Select 1 to 20 reports');
+ const ordered=[...reports].sort((a,b)=>a.stamp.localeCompare(b.stamp)||a.digest.localeCompare(b.digest));
+ for(const r of ordered){
+  if(!afExact(r,['store','stamp','kind','source','digest','days'])||!cleanText(r.store,200)||!['split','summary'].includes(r.kind)||!plain(r.days)||Object.keys(r.days).length!==7)afFail('Invalid import report');
+  if(s.store!==null&&s.store!==r.store)afFail('Report store does not match afternoon drafts');
+  s.store=r.store;
+  const dates=Object.keys(r.days).sort();if(dates.some((d,i)=>!afDate(d)||d!==nextDate(dates[0],i)))afFail('Invalid import dates');
+  for(const d of dates){
+   const values=r.days[d],entry={stamp:r.stamp,digest:r.digest,source:r.source,values};if(!entryValid(entry,r.kind))afFail('Invalid import record');
+   const day=s.dates[d]??(s.dates[d]={}),old=day[r.kind],same=old&&entrySame(old,entry,r.kind);
+   if(old&&r.stamp<old.stamp){counts.older++;continue}
+   if(old&&r.stamp===old.stamp&&!same){counts.conflicts++;issues.push(d+' '+r.kind+': conflicting values at equal generation timestamp');continue}
+   if(old&&same){counts.identical++;if(r.stamp<=old.stamp)continue}
+   else if(old)counts.revised++;else counts.added++;
+   day[r.kind]=afClone(entry);changes.push({date:d,kind:r.kind,before:old?afClone(old):null,after:afClone(entry)});
+  }
+ }
+ if(changes.length){s.audit.push({at,reports:afClone(ordered),changes});if(!s.selected){s.selected=Object.keys(s.dates).sort()[0];s.period=s.selected}}
+ // Do not commit a partially conflicting batch.
+ const next=counts.conflicts?null:validateAfternoon(s);
+ return {counts,issues,changes,next};
+}
+export function setAfternoonDate(s,d,period=d){s=validateAfternoon(s);if(!afDate(d)||!afDate(period)||!weekDates(period).includes(d))afFail('Invalid draft date selection');s.selected=d;s.period=period;return validateAfternoon(s)}
+export function setAfternoonBuffer(s,beef,potatoB){s=validateAfternoon(s);s.beefBuffer=beef;s.potatoBuffer=potatoB;return validateAfternoon(s)}
+export function setAfternoonCarry(s,d,id,v){s=validateAfternoon(s);if(!afEditable.includes(id)||!afDate(d)||v!==null&&!num(v))afFail('Invalid draft carryover');(s.carry[d]??={})[id]=v;return validateAfternoon(s)}
+export function setAfternoonSchedule(s,d,kind,note=''){s=validateAfternoon(s);if(!afDate(d))afFail('Invalid date');if(kind==='normal')delete s.schedule[d];else s.schedule[d]={kind,note:note.trim()};return validateAfternoon(s)}
+const discrepancy=day=>!!(day?.summary&&day?.split&&day.summary.stamp>=day.split.stamp&&!sameValues(day.summary.values.total,totalSplit(day.split.values)));
+function periodPart(s,d,action){
+ const day=s.dates[d],sc=s.schedule[d]?.kind,closed=sc==='closed'||sc==='early-before4'&&action===AFTERNOON_MAPPING.dinner;
+ const source=day?.split?.values[action];
+ if(discrepancy(day))return {values:null,reason:'Summary and split disagree for '+d};
+ if(closed){if(source&&ids.some(id=>source[id]!=='0')||!source&&day?.summary&&ids.some(id=>day.summary.values.total[id]!=='0'))return {values:null,reason:'Closure conflicts with source for '+d};return {values:zeroValues(),reason:'Verified closed period'};}
+ if(!source)return {values:null,reason:'Missing '+action+' action for '+d};
+ return {values:source,reason:''};
+}
+function baconPart(s,d){
+ const day=s.dates[d],closed=s.schedule[d]?.kind==='closed';
+ if(discrepancy(day))return {value:null,reason:'Same-date summary and split disagree'};
+ const total=day?.split&&(!day.summary||day.split.stamp>=day.summary.stamp)?totalSplit(day.split.values):day?.summary?.values.total;
+ if(closed)return total&&total[aid]!=='0'?{value:null,reason:'Closure conflicts with bacon forecast'}:{value:'0',reason:'Verified closed date'};
+ return total?{value:total[aid],reason:''}:{value:null,reason:'Missing same-date bacon forecast'};
+}
+export function afternoonDemand(state,d){
+ const s=validateAfternoon(state);if(!afDate(d))afFail('Invalid draft date');
+ const tomorrow=nextDate(d),a=periodPart(s,d,AFTERNOON_MAPPING.dinner),b=periodPart(s,tomorrow,AFTERNOON_MAPPING.opening),bacon=baconPart(s,d),shiftClosed=s.schedule[d]?.kind==='closed';
+ const ready=!!(a.values&&b.values)&&!shiftClosed;
+ const quantities=Object.fromEntries(ids.map(id=>[id,id===aid?bacon.value:ready?addSource(a.values[id],b.values[id]):null]));
+ const noBusiness=ready&&ids.every(id=>a.values[id]==='0'&&b.values[id]==='0')&&(s.schedule[d]?.kind==='early-before4')&&(s.schedule[tomorrow]?.kind==='closed');
+ return {date:d,tomorrow,quantities,ready,baconReady:bacon.value!==null,shiftClosed,noBusiness,issues:[a.reason,b.reason,bacon.reason,shiftClosed?'No afternoon shift scheduled; manager must plan approved alternate coverage.':''].filter(Boolean),parts:{dinner:a.values,opening:b.values}};
+}
+export function afternoonRows(s,d){
+ const demand=afternoonDemand(s,d),q=demand.quantities;
+ return afItems.map(i=>{
+  const raw=q[i.product],onHand=i.fixed?0:s.carry[d]?.[i.id]??null;
+  const build=raw===null?null:i.id==='potatoAM'?(demand.noBusiness?0:Number(raw)/50+s.potatoBuffer):i.id!=='bacon'&&demand.noBusiness?0:i.formula(Number(raw),s.beefBuffer);
+  return {id:i.id,name:i.id==='bacon'?'Bacon - morning':i.id==='potatoAM'?'Potatoes':i.name,unit:PREP_LABELS[i.id].unit,raw,build,onHand,prep:build===null?null:ceil(Math.max(0,build-(onHand??0))),fixed:i.fixed};
+ });
+}
+export function afternoonWeek(s,start,mode='build'){
+ if(!['build','prep'].includes(mode))afFail('Invalid draft weekly view');
+ const dates=weekDates(start),days=dates.map(d=>afternoonRows(s,d));
+ return afItems.map((i,j)=>{const values=days.map(r=>r[j][mode]);return {id:i.id,name:days[0][j].name,unit:days[0][j].unit,values,total:values.every(v=>v!==null)?values.reduce((a,b)=>a+b,0):null}})
+}
+export function afternoonReport(s,d,kind='daily'){
+ const dates=weekDates(d),daily=kind==='daily';if(!daily&&kind!=='weekly')afFail('Invalid draft report');
+ const data=daily?afternoonRows(s,d):afternoonWeek(s,d,'build');
+ if(!data.some(r=>daily?r.prep!==null:r.values.some(v=>v!==null)))afFail('No draft forecast available');
+ const warning='UNCERTIFIED TEST ONLY - NOT FOR OPERATIONAL PREP';
+ return daily?{kind:'daily',width:612,height:792,date:d,title:'TEST DRAFT - AFTERNOON PREP',subtitle:displayDate(d)+' 4 PM to '+displayDate(nextDate(d))+' 4 PM',filename:'TEST-DRAFT-Afternoon-Prep-'+d+'.pdf',headers:['Product','On hand','Draft prep','Unit'],rows:data.map(r=>[r.name,reportNumber(r.onHand??0),reportNumber(r.prep),r.unit]),notes:[warning,'Bacon: morning of '+d+'; dash = unavailable.']}:
+ {kind:'weekly',width:792,height:612,dates,title:'TEST DRAFT - 7-DAY AFTERNOON PLAN',subtitle:displayDate(d)+' – '+displayDate(dates[6])+' · 4 PM prep dates',filename:'TEST-DRAFT-Afternoon-Prep-'+d+'-to-'+dates[6]+'.pdf',headers:['Product / Unit',...dates.map(shortDate),'Total'],rows:data.map(r=>[r.name+' · '+r.unit,...r.values.map(reportNumber),reportNumber(r.total??r.values.reduce((a,b)=>a+(b??0),0))+(r.total===null?'*':'')]),notes:[warning,'Bacon: same-date morning. — = unavailable; * partial total only.']};
+}
+export function saveAfternoonSnapshot(s,d,at=new Date().toISOString()){s=validateAfternoon(s);s.snapshots.push({date:d,at,report:afternoonReport(s,d)});return validateAfternoon(s)}
+export const afternoonBackup=s=>({format:'fg-prep-afternoon-draft',schema:1,data:validateAfternoon(s)});
+export function restoreAfternoonBackup(v){if(!afExact(v,['format','schema','data'])||v.format!=='fg-prep-afternoon-draft'||v.schema!==1)afFail('Incompatible afternoon draft backup');return validateAfternoon(v.data)}
+export const AFTERNOON_DB='fg-standalone-test-module-prep-afternoon';
+export async function openAfternoonStorage(){
+ const db=await new Promise((resolve,reject)=>{const r=indexedDB.open(AFTERNOON_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Afternoon storage blocked'))});
+ db.onversionchange=()=>db.close();
+ const read=k=>new Promise((resolve,reject)=>{const r=db.transaction('records').objectStore('records').get(k);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+ let current=await read('state')??{rev:0,data:initialAfternoon()};validateAfternoon(current.data);
+ let pending=false;
+ return {get data(){return validateAfternoon(current.data)},get revision(){return current.rev},async save(next,recover=false){
+  if(pending)afFail('Afternoon save already pending');next=validateAfternoon(next);pending=true;
+  try{const before=current,record={rev:current.rev+1,data:next};
+   await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite'),st=tx.objectStore('records'),r=st.get('state');let error;
+    r.onsuccess=()=>{if((r.result?.rev??0)!==before.rev){error=Error('Newer afternoon draft exists; reload before saving');tx.abort();return}if(recover)st.put(before,'recovery');st.put(record,'state')};tx.oncomplete=resolve;tx.onabort=()=>reject(error??tx.error??Error('Afternoon save aborted'));tx.onerror=()=>{};});
+   const fresh=await read('state');if(fresh.rev!==record.rev||JSON.stringify(fresh.data)!==JSON.stringify(next))afFail('Afternoon save verification failed');current=fresh;return validateAfternoon(current.data);
+  }finally{pending=false}
+ },async recovery(){const r=await read('recovery');return r?validateAfternoon(r.data):null},close(){db.close()}};
+}
+
+// Explicitly synthetic overlapping CSV demo reports, never store data.
+export function afternoonDemoCSV(offset=0){
+ if(![0,1].includes(offset))afFail('Invalid demo');
+ const rows=[['SYNTHETIC-DEMO TEST STORE','7-Day Pre-Production Summary','2030-01-01T12:00:00'],['Action Date','Action Daypart','Product Number','Product Name','Quantity','Inv. Unit','Special Instruction','Time (Hours)']];
+ for(let i=offset;i<offset+7;i++)for(const [a,factor] of [['Morning',2],['Lunch',3]])for(let j=0;j<PRODUCTS.length;j++){const p=PRODUCTS[j];rows.push([nextDate('2030-01-07',i),a,p.id,p.name,((i+1)*(j+1)*factor/10).toFixed(2),p.unit,'7-Day Report','0.50'])}
+ return rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n';
 }
