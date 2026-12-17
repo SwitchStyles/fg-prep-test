@@ -44,3 +44,24 @@ body.keyboard-entry footer{padding-bottom:calc(20px + var(--nav-height) + var(--
 .item-unit{display:block;flex:0 1 auto;max-width:58%;min-width:0;text-align:right;font-size:12px;line-height:1.25}
 .item-unit .unit-name{display:block;font-weight:650}
 .item-unit .unit-reference{display:block;font-size:12px}
+
+/* Self-contained report preview. The same vector page is used by the PDF generator. */
+#report-panel[hidden]{display:none!important}
+body.report-open{overflow:hidden}
+#report-panel{position:fixed;inset:0;z-index:100;overflow:auto;overscroll-behavior:contain;background:var(--bg);color:var(--text);padding:calc(10px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+.report-controls{position:sticky;top:0;z-index:1;max-width:880px;margin:0 auto 12px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.report-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.report-top h2{font-size:17px;margin:0}.report-top button{min-height:44px}
+#report-filename,#report-status{overflow-wrap:anywhere;font-size:13px;margin:8px 0}
+#report-preview{margin:auto;max-width:816px;overflow:auto}
+.report-page{display:block;width:100%;height:auto;background:white;color:black;box-shadow:0 2px 8px #0002}
+#report-panel[data-orientation=landscape] #report-preview{max-width:1056px}
+#report-panel[data-orientation=landscape] .report-page{min-width:720px}
+@media print{
+ body.report-open,html:has(body.report-open){background:white!important;margin:0!important;padding:0!important;min-height:0!important;height:auto!important;overflow:visible!important}
+ body.report-open > :not(#report-panel){display:none!important}
+ body.report-open #report-panel{display:block!important;position:static!important;inset:auto!important;padding:0!important;margin:0!important;overflow:visible!important;background:white!important}
+ body.report-open .report-controls{display:none!important}
+ body.report-open #report-preview{margin:0!important;padding:0!important;max-width:none!important;overflow:visible!important}
+ body.report-open .report-page{display:block!important;width:8.5in!important;height:11in!important;min-width:0!important;box-shadow:none!important;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ body.report-open #report-panel[data-orientation=landscape] .report-page{width:11in!important;height:8.5in!important;min-width:0!important}
+}

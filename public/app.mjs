@@ -1,4 +1,4 @@
-import descriptor,{PREP_LABELS} from './module.mjs';
+import descriptor,{PREP_LABELS,dailyReport,weeklyReport,reportSVG,reportPDF} from './module.mjs';
 import {PRODUCTS,ITEMS,weekDates,nextDate,localToday,forecastSelection,selectReport,deleteReportPlan,deleteReport,clearPrepData,rowsFor,selectDay,changeCarry,setDone,finishDay,reopenDay,setBuffer,setTheme,applyForecast,applySales,weekly,exportWeek} from './calculator.mjs';
 import {parseForecast,parseSales} from './import.mjs';
 import {parseBackup,encodeBackup} from './backup.mjs';
@@ -10,7 +10,7 @@ const fmt=n=>n===null?'—':Number(n.toFixed(4)).toLocaleString('en-US',{maximum
 const money=n=>n===undefined?'Not imported':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const numInput=v=>v===''?null:Number(v);
-let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.0.0',sha:'development',revision:7},onlineReady=false;
+let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.1.0',sha:'development',revision:1},onlineReady=false;
 function tell(message,error=false){status.textContent=message;status.classList.toggle('error',error)}
 const appearanceQuery=matchMedia('(prefers-color-scheme: dark)');
 const systemAppearance=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -57,13 +57,13 @@ function daily(){
  if(!currentDate())return '<section><h2>Daily prep</h2>'+dayPicker()+'<p>Import a seven-day CrunchTime Pre-Production Summary'+(periodStart()?' for this period':' to get started')+'. No prep is calculated for dates without forecasts.</p><button class="primary" data-go="import">Import forecast</button></section>';
  const date=currentDate(),d=state.days[date],rows=rowsFor(d);
  const editable=rows.filter(r=>!r.fixed);
- return '<section><h2>Daily prep</h2>'+dayPicker()+'<h3>'+dateLabel(date)+'</h3><p class="muted">Sales forecast: '+money(state.sales[date])+' · Beef buffer: '+fmt(d.buffer)+' cases</p><p id="completion-count">'+rows.filter(r=>r.done).length+' of '+rows.length+' items complete'+(d.completed?' · Completed and locked':'')+'</p><p class="muted">Blank on hand = 0. Mark each item complete separately.</p></section><form id="carry-form" autocomplete="off" aria-label="Daily prep entries"><div class="items">'+rows.map(r=>'<article class="item" data-item="'+r.id+'"><header><h3>'+r.name+'</h3>'+prepLabel(r.id)+'</header><div class="numbers"><label>Build to<strong data-build="'+r.id+'">'+fmt(r.build)+'</strong></label><label for="carry-'+r.id+'">On hand<input id="carry-'+r.id+'" aria-label="'+r.name+' on hand" type="number" min="0" max="100000000" step="any" inputmode="decimal" enterkeyhint="'+(r===editable.at(-1)?'done':'next')+'" placeholder="0" value="'+(r.onHand??'')+'"'+(d.completed||r.fixed||busy||failed?' disabled':'')+'></label><label class="prep">Prep<strong data-prep="'+r.id+'">'+fmt(r.prep)+'</strong></label></div><div class="item-actions"><label class="done"><input type="checkbox" tabindex="-1" data-done="'+r.id+'" aria-label="'+r.name+' complete" '+(r.done?'checked':'')+(d.completed||busy||failed?' disabled':'')+'>Complete'+(r.fixed?' · '+(r.id==='wraps'?'Fixed 2 heads / 1 pan':'Zero carryover'):'')+'</label>'+(!r.fixed?'<button type="button" tabindex="-1" class="no-prep" data-zero="'+r.id+'" aria-label="No prep on hand: '+r.name+'"'+(d.completed||busy||failed?' disabled':'')+'>No prep on hand</button>':'')+'</div></article>').join('')+'</div></form><div class="actions"><button id="finish" class="primary"'+(d.completed||rows.some(r=>!r.done)||busy||failed?' disabled':'')+'>Complete day</button><button id="completion-mode" aria-pressed="false"'+(d.completed||busy||failed?' disabled':'')+'>Keyboard completion controls</button>'+(d.completed?'<button id="reopen"'+disabled()+'>Reopen completed day</button>':'')+'</div>';
+ return '<section><h2>Daily prep</h2>'+dayPicker()+'<h3>'+dateLabel(date)+'</h3><p class="muted">Sales forecast: '+money(state.sales[date])+' · Beef buffer: '+fmt(d.buffer)+' cases</p><p id="completion-count">'+rows.filter(r=>r.done).length+' of '+rows.length+' items complete'+(d.completed?' · Completed and locked':'')+'</p><p class="muted">Blank on hand = 0. Mark each item complete separately.</p><div class="actions"><button id="daily-print"'+disabled()+'>Print / PDF</button></div></section><form id="carry-form" autocomplete="off" aria-label="Daily prep entries"><div class="items">'+rows.map(r=>'<article class="item" data-item="'+r.id+'"><header><h3>'+r.name+'</h3>'+prepLabel(r.id)+'</header><div class="numbers"><label>Build to<strong data-build="'+r.id+'">'+fmt(r.build)+'</strong></label><label for="carry-'+r.id+'">On hand<input id="carry-'+r.id+'" aria-label="'+r.name+' on hand" type="number" min="0" max="100000000" step="any" inputmode="decimal" enterkeyhint="'+(r===editable.at(-1)?'done':'next')+'" placeholder="0" value="'+(r.onHand??'')+'"'+(d.completed||r.fixed||busy||failed?' disabled':'')+'></label><label class="prep">Prep<strong data-prep="'+r.id+'">'+fmt(r.prep)+'</strong></label></div><div class="item-actions"><label class="done"><input type="checkbox" tabindex="-1" data-done="'+r.id+'" aria-label="'+r.name+' complete" '+(r.done?'checked':'')+(d.completed||busy||failed?' disabled':'')+'>Complete'+(r.fixed?' · '+(r.id==='wraps'?'Fixed 2 heads / 1 pan':'Zero carryover'):'')+'</label>'+(!r.fixed?'<button type="button" tabindex="-1" class="no-prep" data-zero="'+r.id+'" aria-label="No prep on hand: '+r.name+'"'+(d.completed||busy||failed?' disabled':'')+'>No prep on hand</button>':'')+'</div></article>').join('')+'</div></form><div class="actions"><button id="finish" class="primary"'+(d.completed||rows.some(r=>!r.done)||busy||failed?' disabled':'')+'>Complete day</button><button id="completion-mode" aria-pressed="false"'+(d.completed||busy||failed?' disabled':'')+'>Keyboard completion controls</button>'+(d.completed?'<button id="reopen"'+disabled()+'>Reopen completed day</button>':'')+'</div>';
 
 }
 function week(){
  if(!state.activeWeek)return '<section><h2>Weekly prep</h2><p>No forecast imported.</p><button data-go="import">Import forecast</button></section>';
  const dates=weekDates(periodStart());
- return '<section><h2>Weekly '+(weekMode==='build'?'build-to':'prep')+'</h2>'+dayPicker()+'<div class="controls" aria-label="Weekly view"><button id="week-build" aria-pressed="'+(weekMode==='build')+'">Build to</button><button id="week-prep" aria-pressed="'+(weekMode==='prep')+'">Prep required</button></div><p>'+(weekMode==='build'?'Forecasted build-to amounts before carryover. Print this view for the team.':'Prep totals assume zero for blank on-hand amounts. Missing forecasts are not zero.')+'</p><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+dateLabel(d).split(',')[0]+'<br>'+d.slice(5)+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+weekly(state,weekMode,periodStart()).map(r=>'<tr><th>'+r.name+' <small>'+r.unit+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'<tr><th>Sales (display)</th>'+dates.map(d=>'<td>'+money(state.sales[d])+'</td>').join('')+'<td>'+(dates.every(d=>state.sales[d]!==undefined)?money(dates.reduce((n,d)=>n+state.sales[d],0)):'—')+'</td></tr></tbody></table></div><div class="actions"><button id="print">Print week</button><button id="csv">Export weekly CSV</button></div></section>';
+ return '<section><h2>Weekly '+(weekMode==='build'?'build-to':'prep')+'</h2>'+dayPicker()+'<div class="controls" aria-label="Weekly view"><button id="week-build" aria-pressed="'+(weekMode==='build')+'">Build to</button><button id="week-prep" aria-pressed="'+(weekMode==='prep')+'">Prep required</button></div><p>'+(weekMode==='build'?'Forecasted build-to amounts before carryover. Print / PDF always uses the weekly build-to quantities.':'Prep totals assume zero for blank on-hand amounts. Missing forecasts are not zero.')+'</p><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+dateLabel(d).split(',')[0]+'<br>'+d.slice(5)+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+weekly(state,weekMode,periodStart()).map(r=>'<tr><th>'+r.name+' <small>'+r.unit+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'<tr><th>Sales (display)</th>'+dates.map(d=>'<td>'+money(state.sales[d])+'</td>').join('')+'<td>'+(dates.every(d=>state.sales[d]!==undefined)?money(dates.reduce((n,d)=>n+state.sales[d],0)):'—')+'</td></tr></tbody></table></div><div class="actions"><button id="print"'+(!dates.some(d=>state.days[d])||busy||failed?' disabled':'')+'>Print / PDF</button><button id="csv">Export weekly CSV</button></div></section>';
 }
 function importManagement(){
  const start=state.weeks.includes(manageStart)?manageStart:state.activeWeek??state.weeks.at(-1);
@@ -83,8 +83,76 @@ function importView(){
 }
 function history(){const fmtHist=(h,kind)=>'<details><summary>'+dateLabel(h.date)+' · '+(kind==='prep'?h.reason:'Forecast replaced')+'</summary><p>'+esc(h.at)+'</p><div class="scrolltable"><table><thead><tr><th>Item</th><th>Build to</th><th>On hand</th><th>Prep</th></tr></thead><tbody>'+rowsFor(kind==='prep'?h.day:h.previous).map(r=>'<tr><td>'+r.name+'</td><td>'+fmt(r.build)+'</td><td>'+(r.onHand===null?'0 (assumed)':fmt(r.onHand))+'</td><td>'+fmt(r.prep)+'</td></tr>').join('')+'</tbody></table></div></details>';
  return '<section><h2>Prep history</h2>'+(state.prepHistory.length?[...state.prepHistory].reverse().map(h=>fmtHist(h,'prep')).join(''):'<p>No completed days yet.</p>')+'</section><section><h2>Forecast history</h2>'+(state.forecastHistory.length?[...state.forecastHistory].reverse().map(h=>fmtHist(h,'forecast')).join(''):'<p>No forecast replacements yet.</p>')+'</section>'}
-function settings(){return '<section><h2>Settings</h2><label for="theme">Appearance</label><select id="theme"'+disabled()+'>'+['system','light','dark'].map(t=>'<option '+(state.theme===t?'selected':'')+'>'+t+'</option>').join('')+'</select><h3 style="margin-top:18px">Ground beef</h3><p>17.34 lb per case. Buffer defaults to one case. Changing the default only affects new days unless you explicitly select the current date.</p><label for="buffer">Buffer (cases)</label><input id="buffer" type="number" min="0" max="100" step="any" value="'+state.buffer+'"><label class="done"><input type="checkbox" id="buffer-current" '+(!currentDate()||state.days[currentDate()].completed?'disabled':'')+'> Apply to selected unfinished date</label><button id="save-buffer" class="primary"'+disabled()+'>Save buffer</button></section><section><h2>Backup &amp; recovery</h2><p>Backups contain local data, including forecasts and history. Keep them private. Restore replaces this Prep data only after validation and saves a recovery snapshot.</p><div class="actions"><button id="backup"'+disabled()+'>Export backup</button><button id="recover"'+disabled()+'>Restore recovery snapshot</button></div><label for="restore-file">Restore Prep JSON backup</label><input id="restore-file" type="file" accept=".json,application/json"'+disabled()+'></section><section><h2>Build diagnostics</h2><p>Version '+descriptor.version+' TEST Revision 7</p><p>Commit <code id="build-sha">'+esc(build.sha)+'</code></p><p>Storage: <code>'+DB_NAME+'</code><br>Revision: <span id="storage-revision">'+store.revision+'</span><br>Module contract: '+descriptor.contract+' · Schema: '+descriptor.storageSchema+'<br>Offline: <span id="offline-ready">'+(onlineReady?'Ready':'Preparing')+'</span></p><button id="check-update">Check for update</button> <button id="verify-update">Exercise TEST update</button><p class="muted">Exercise switches the offline cache generation without changing the commit or data. Generation: <span id="cache-generation">'+(registration?.active?.scriptURL?.endsWith('/sw-verify.js')?'Verification':'Normal')+'</span>.</p><p><a href="./version.json">Build identity</a> · <a href="./asset-manifest.json">Asset manifest</a></p></section>'}
+function settings(){return '<section><h2>Settings</h2><label for="theme">Appearance</label><select id="theme"'+disabled()+'>'+['system','light','dark'].map(t=>'<option '+(state.theme===t?'selected':'')+'>'+t+'</option>').join('')+'</select><h3 style="margin-top:18px">Ground beef</h3><p>17.34 lb per case. Buffer defaults to one case. Changing the default only affects new days unless you explicitly select the current date.</p><label for="buffer">Buffer (cases)</label><input id="buffer" type="number" min="0" max="100" step="any" value="'+state.buffer+'"><label class="done"><input type="checkbox" id="buffer-current" '+(!currentDate()||state.days[currentDate()].completed?'disabled':'')+'> Apply to selected unfinished date</label><button id="save-buffer" class="primary"'+disabled()+'>Save buffer</button></section><section><h2>Backup &amp; recovery</h2><p>Backups contain local data, including forecasts and history. Keep them private. Restore replaces this Prep data only after validation and saves a recovery snapshot.</p><div class="actions"><button id="backup"'+disabled()+'>Export backup</button><button id="recover"'+disabled()+'>Restore recovery snapshot</button></div><label for="restore-file">Restore Prep JSON backup</label><input id="restore-file" type="file" accept=".json,application/json"'+disabled()+'></section><section><h2>Build diagnostics</h2><p>Version '+descriptor.version+' TEST Revision 1</p><p>Commit <code id="build-sha">'+esc(build.sha)+'</code></p><p>Storage: <code>'+DB_NAME+'</code><br>Revision: <span id="storage-revision">'+store.revision+'</span><br>Module contract: '+descriptor.contract+' · Schema: '+descriptor.storageSchema+'<br>Offline: <span id="offline-ready">'+(onlineReady?'Ready':'Preparing')+'</span></p><button id="check-update">Check for update</button> <button id="verify-update">Exercise TEST update</button><p class="muted">Exercise switches the offline cache generation without changing the commit or data. Generation: <span id="cache-generation">'+(registration?.active?.scriptURL?.endsWith('/sw-verify.js')?'Verification':'Normal')+'</span>.</p><p><a href="./version.json">Build identity</a> · <a href="./asset-manifest.json">Asset manifest</a></p></section>'}
 function render(){clearEntryGeometry();theme();nav();app.innerHTML=({daily,weekly:week,import:importView,history,settings}[view])();app.setAttribute('aria-busy',String(busy))}
+let reportSession=null,reportPreparing=false,reportSharing=false;
+const reportPanel=$('report-panel');
+function reportMessage(msg){$('report-status').textContent=msg}
+async function prepareReport(kind,trigger){
+ if(busy||failed||reportPreparing||reportSession)return;
+ if(app.querySelector('#carry-form input[aria-invalid=true]')){tell('Correct the invalid on-hand entry before preparing a report.',true);return}
+ reportPreparing=true;
+ try{
+  // Blur commits any current field; input events already queue valid saves.
+  document.activeElement?.blur();
+  const date=currentDate(),start=periodStart();
+  trigger.disabled=true;
+  await store.flush();
+  if(failed||busy||view!==(kind==='daily'?'daily':'weekly')||
+    (kind==='daily'?date!==currentDate():start!==periodStart()))throw Error('Selection changed. Try Print / PDF again.');
+  const snapshot=store.data;
+  const report=kind==='daily'?dailyReport(snapshot,date):weeklyReport(snapshot,start);
+  const bytes=reportPDF(report);
+  const file=new File([bytes],report.filename,{type:'application/pdf'});
+  reportSession={report,file,trigger};
+  $('report-preview').innerHTML=reportSVG(report);
+  $('report-page-rule').textContent='@page { size: letter '+(kind==='daily'?'portrait':'landscape')+'; margin: 0; }';
+  reportPanel.dataset.orientation=kind==='daily'?'portrait':'landscape';
+  $('report-download').hidden=true;
+  $('report-heading').textContent=report.title;
+  $('report-filename').textContent=report.filename;
+  reportMessage('Print using your device’s printer dialog, or save/share the PDF.');
+  reportPanel.hidden=false;
+  document.body.classList.add('report-open');
+  for(const child of document.body.children)if(child!==reportPanel&&child.tagName!=='SCRIPT')child.inert=true;
+  $('report-close').focus();
+ }catch(e){tell('Report unavailable: '+e.message,true)}finally{
+  reportPreparing=false;if(trigger.isConnected)trigger.disabled=busy||failed;
+ }
+}
+function closeReport(){
+ if(!reportSession||reportSharing)return;
+ const {trigger}=reportSession;reportSession=null;reportPanel.hidden=true;
+ document.body.classList.remove('report-open');
+ for(const child of document.body.children)if(child!==reportPanel&&child.tagName!=='SCRIPT')child.inert=false;
+ $('report-preview').replaceChildren();$('report-page-rule').textContent='';
+ if(trigger.isConnected)trigger.focus({preventScroll:true});
+}
+function printReport(){
+ if(!reportSession||reportSharing)return;
+ try{window.print()}catch(e){reportMessage('Printing unavailable: '+e.message+'. Save the PDF instead.')}
+}
+function downloadReport(file){
+ const url=URL.createObjectURL(file),a=document.createElement('a');
+ a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);
+ reportMessage('PDF download requested. Check Files or your downloads.');
+}
+async function saveReport(){
+ if(!reportSession||reportSharing)return;
+ const {file}=reportSession;
+ // The PDF is generated before this gesture; call native share directly to retain activation.
+ try{
+  if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
+   reportSharing=true;$('report-pdf').disabled=true;
+   try{await navigator.share({files:[file],title:file.name});reportMessage('PDF share sheet completed.')}
+   catch(e){if(e.name==='AbortError')reportMessage('Sharing canceled. You can try again.');else{reportMessage('Sharing unavailable. Use Download PDF.');$('report-download').hidden=false}}
+   finally{reportSharing=false;$('report-pdf').disabled=false}
+  }else downloadReport(file);
+ }catch(e){reportMessage('PDF unavailable: '+e.message);$('report-download').hidden=false}
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&reportSession){e.preventDefault();closeReport()}});
+$('report-download').addEventListener('click',()=>{if(reportSession&&!reportSharing)try{downloadReport(reportSession.file)}catch(e){reportMessage(e.message)}});
 let editSerial=0;
 function refreshDaily(){
  if(view!=='daily'||!state.activeDate||!$('completion-count'))return;
@@ -161,7 +229,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
  case 'week-build':weekMode='build';return render();
  case 'week-prep':weekMode='prep';return render();
  case 'csv':return download('prep-week-'+periodStart()+'-'+weekMode+'.csv',exportWeek(state,weekMode,periodStart()),'text/csv');
- case 'print':return window.print();
+ case 'daily-print':return prepareReport('daily',b);
+ case 'print':return prepareReport('weekly',b);
+ case 'report-print':return printReport();
+ case 'report-pdf':return saveReport();
+ case 'report-close':return closeReport();
  case 'check-update':return checkUpdate();
  case 'verify-update':return stageVerification();
  case 'apply-update':return applyUpdate();

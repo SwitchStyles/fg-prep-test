@@ -119,7 +119,7 @@ const viewTests=[
  ['sales replacement leaves other sales unchanged',()=>{let r=parseSales(sales()),s=c.applySales(fresh(),r,dates);r.days[start]=999;let n=c.applySales(s,r,[start]);assert.equal(n.sales[start],999);assert.equal(n.sales[dates[1]],1100)}]
 ];viewTests.forEach(([n,f])=>t('view',n,f));
 const contractTests=[
- ['native descriptor identity',()=>same([descriptor.id,descriptor.version,descriptor.contract],['prep','1.0.0',1])],
+ ['native descriptor identity',()=>same([descriptor.id,descriptor.version,descriptor.contract],['prep','1.1.0',1])],
  ['native required capabilities',()=>same(descriptor.capabilities,['offline','backup','calculate'])],
  ['native schema versions',()=>same([descriptor.storageSchema,descriptor.backupSchema],[1,1])],
  ['standalone namespace separate',()=>{assert.equal(DB_NAME,'fg-standalone-test-module-prep');assert.notEqual(DB_NAME,'fg-suite-test-module-prep')}],
@@ -254,4 +254,94 @@ t('branding','all four artwork files are covered by the stamped manifest and off
   assert.equal(createHash('sha256').update(readFileSync('_site/'+path)).digest('hex'),hash);
   assert.ok(worker.includes(JSON.stringify({path,sha256:hash})));
  }
+});
+
+// Restore the six baseline checks missing from the proposal's 182-check assumption.
+t('baseline supplement','build-to and prep have matching canonical item order',()=>same(c.weekly(fresh(),'build').map(r=>r.id),c.weekly(fresh(),'prep').map(r=>r.id)));
+t('baseline supplement','weekly build-to retains fractional quantities',()=>assert.equal(c.weekly(fresh(),'build').find(r=>r.id==='bacon').values[1],c.rowsFor(fresh().days[dates[1]])[0].build));
+t('baseline supplement','weekly build-to is independent of carryover',()=>same(c.weekly(withCarry(fresh(),'beef',2),'build'),c.weekly(fresh(),'build')));
+t('baseline supplement','weekly CSV keeps canonical units even with revised display labels',()=>assert.match(c.exportWeek(fresh(),'build'),/"Ground beef","cases"/));
+t('baseline supplement','beef presentation uses lowercase cambro',()=>assert.equal(PREP_LABELS.beef.reference,'1 cambro = 1 case'));
+t('baseline supplement','module and storage schema contract remains native v1',()=>same([descriptor.contract,descriptor.storageSchema,descriptor.backupSchema,DB_NAME],[1,1,1,'fg-standalone-test-module-prep']));
+
+// Thirty planned print/PDF checks, no changes to calculator state or formula paths.
+import {dailyReport,weeklyReport,reportLayout,reportSVG,reportPDF,reportNumber} from '../public/module.mjs';
+const dReport=()=>dailyReport(fresh(),start),wReport=()=>weeklyReport(fresh(),start);
+const pdfString=r=>new TextDecoder().decode(reportPDF(r));
+const expectedNames=['Bacon','Cheese','Green peppers','Ground beef','Hot dogs','Jalapeños','Shredded lettuce','Mushrooms','Onions','Potatoes AM','Tomatoes','Potatoes PM','Lettuce wraps'];
+const expectedUnits=['Sheets','Sleeve','1/9 Pan','Cases','Each','1/9 Pan','Heads','80 oz Bags','1/3 Pan','Bags','1/3 Pan','Bags','Heads'];
+const reportChecks=[
+ ['daily portrait US Letter',()=>same([dReport().width,dReport().height],[612,792])],
+ ['weekly landscape US Letter',()=>same([wReport().width,wReport().height],[792,612])],
+ ['daily exact title and columns',()=>same([dReport().title,dReport().headers],['DAILY PREP SHEET',['Product','On hand','Prep','Unit']])],
+ ['weekly exact title and dates',()=>same([wReport().title,wReport().dates],['7-DAY PREP PLAN',dates])],
+ ['daily ordered 13 products',()=>same(dReport().rows.map(r=>r[0]),expectedNames)],
+ ['daily approved unit labels',()=>same(dReport().rows.map(r=>r[3]),expectedUnits)],
+ ['weekly product and unit ordering',()=>same(wReport().rows.map(r=>r[0]),expectedNames.map((n,i)=>n+' · '+expectedUnits[i]))],
+ ['daily blank on hand yields zero without mutation',()=>{let s=fresh();assert.equal(s.days[start].onHand.cheese,null);assert.equal(dailyReport(s,start).rows[1][1],'0');assert.equal(s.days[start].onHand.cheese,null)}],
+ ['daily fractional carryover and required prep',()=>{let s=withCarry(fresh(),'beef',1.25);same(dailyReport(s,start).rows[3],['Ground beef','1.25','2','Cases'])}],
+ ['daily fixed bacon and wraps',()=>{let r=dReport();same([r.rows[0][1],r.rows[12][1],r.rows[12][2]],['0','0','2'])}],
+ ['daily all values reflect canonical rows on every date',()=>{let s=fresh();for(let day of dates){let rows=c.rowsFor(s.days[day]);same(dailyReport(s,day).rows.map(r=>r[2]),rows.map(r=>reportNumber(r.prep)))}}],
+ ['daily excess clamps to zero',()=>assert.equal(dailyReport(withCarry(fresh(),'beef',100),start).rows[3][2],'0')],
+ ['weekly build-to values exactly match canonical precision',()=>same(wReport().rows.map(r=>r.slice(1,8)),c.weekly(fresh(),'build').map(r=>r.values.map(reportNumber)))],
+ ['weekly total computed from raw values before presentation rounding',()=>same(wReport().rows.map(r=>r.at(-1)),c.weekly(fresh(),'build').map(r=>reportNumber(r.total)))],
+ ['weekly export never substitutes prep required',()=>same(weeklyReport(withCarry(fresh(),'beef',1.25),start),wReport())],
+ ['partial weekly period marks each missing date',()=>{let r=weeklyReport(fresh(),dates[4]);same(r.missing,['2030-01-14','2030-01-15','2030-01-16','2030-01-17']);assert.ok(r.rows.every(row=>row.slice(4,8).every(v=>v==='—')))}],
+ ['partial totals include only known values, with explicit marker',()=>{let s=fresh(),r=weeklyReport(s,dates[4]);same(r.rows.map(row=>row.at(-1)),c.weekly(s,'build',dates[4]).map(row=>reportNumber(row.values.reduce((n,v)=>n+(v??0),0))+'*'));assert.match(r.notes[1],/Partial total/)}],
+ ['completely unavailable weekly period rejected',()=>throws(()=>weeklyReport(fresh(),'2030-02-01'))],
+ ['unavailable daily date rejected',()=>throws(()=>dailyReport(fresh(),'2030-02-01'))],
+ ['selected date and exact daily filename',()=>assert.equal(dailyReport(fresh(),dates[3]).filename,'Daily-Prep-'+dates[3]+'.pdf')],
+ ['exact weekly filename across year boundary',()=>{let r=parseForecast(forecast('2030-12-29')),s=c.applyForecast(c.initial(),r,{mode:'new',dates:c.weekDates(r.start)});assert.equal(weeklyReport(s,r.start).filename,'Weekly-Prep-2030-12-29-to-2031-01-04.pdf')}],
+ ['completed item flags and backup bytes unchanged',()=>{let s=complete(),before=JSON.stringify(encodeBackup(s));dailyReport(s,start);weeklyReport(s,start);same(JSON.stringify(encodeBackup(s)),before)}],
+ ['all content operations inside half-inch page margins',()=>{for(let r of [dReport(),wReport(),weeklyReport(fresh(),dates[4])])for(let o of reportLayout(r).slice(1)){assert.ok(o.x>=36&&o.y>=36);assert.ok(o.type==='rect'?o.x+o.width<=r.width-36&&o.y+o.height<=r.height-36:o.y<=r.height-36)}}],
+ ['daily signature line and blank-on-hand footnote',()=>{assert.match(dReport().notes[1],/^Prepared by: _+/);assert.match(dReport().notes[0],/zero/)}],
+ ['daily PDF valid header, one page and portrait media box',()=>{let p=pdfString(dReport());assert.match(p,/^%PDF-1.4/);assert.match(p,/\/Count 1/);assert.match(p,/\/MediaBox \[0 0 612 792\]/)}],
+ ['weekly PDF valid one-page landscape media box',()=>{let p=pdfString(wReport());assert.match(p,/\/Count 1/);assert.match(p,/\/MediaBox \[0 0 792 612\]/)}],
+ ['PDF byte-correct xref and stream length',()=>{for(let r of [dReport(),wReport()]){let p=pdfString(r),at=+p.match(/startxref\n(\d+)/)[1];assert.equal(p.slice(at,at+4),'xref');let entries=p.slice(at).split('\n').slice(3,9);entries.forEach((v,i)=>assert.ok(p.slice(+v.slice(0,10)).startsWith((i+1)+' 0 obj')));let m=p.match(/\/Length (\d+) >>\nstream\n([\s\S]+?)endstream/);assert.equal(m[2].length,+m[1])}}],
+ ['PDF WinAnsi accented product and em dash',()=>{assert.ok(pdfString(dReport()).includes('Jalape\\361os'));assert.ok(pdfString(weeklyReport(fresh(),dates[4])).includes('\\227'))}],
+ ['theme independent preview and PDF',()=>{let light=c.setTheme(fresh(),'light'),dark=c.setTheme(fresh(),'dark');same(reportPDF(dailyReport(light,start)),reportPDF(dailyReport(dark,start)));same(reportSVG(weeklyReport(light,start)),reportSVG(weeklyReport(dark,start)))}],
+ ['report module stamped for offline delivery; unchanged schemas',()=>{execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'report-test'}});let m=JSON.parse(readFileSync('_site/asset-manifest.json'));assert.ok(m.assets.some(a=>a.path==='module.mjs'&&a.sha256===createHash('sha256').update(readFileSync('public/module.mjs')).digest('hex')));same(JSON.parse(readFileSync('_site/version.json')),{version:'1.1.0',revision:1,environment:'TEST',sha:'report-test'});same([descriptor.contract,descriptor.storageSchema,descriptor.backupSchema],[1,1,1])}]
+];
+reportChecks.forEach(([name,check])=>t('print/PDF',name,check));
+
+// Production's six promotion safeguards, adapted to this strictly TEST release.
+// Frozen source hashes are the exact certified R7 files, not mocked fixtures.
+import certifiedTestDescriptor from './reference/certified-test/module.mjs';
+t('certified baseline parity','release stamp and visible TEST identity',()=>{
+ execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'prep-r1-certification'}});
+ same(JSON.parse(readFileSync('_site/version.json')),{version:'1.1.0',revision:1,environment:'TEST',sha:'prep-r1-certification'});
+ assert.match(readFileSync('public/index.html','utf8'),/<title>Prep Calculator TEST<\/title>/);
+ assert.match(readFileSync('public/index.html','utf8'),/v1\.1\.0 TEST · Revision 1/);
+});
+t('certified baseline parity','namespace and journal byte-identical to certified TEST and distinct from production and Suite',()=>{
+ assert.equal(DB_NAME,'fg-standalone-test-module-prep');assert.notEqual(DB_NAME,'fg-standalone-production-module-prep');assert.notEqual(DB_NAME,'fg-suite-test-module-prep');
+ for(const name of ['storage.mjs','sw.js'])same(readFileSync('public/'+name,'utf8'),readFileSync('tests/reference/certified-test/'+name,'utf8'));
+ assert.match(readFileSync('public/storage.mjs','utf8'),/key=DB_NAME\+':pending'/);
+});
+t('certified baseline parity','install identity relative to TEST scope and separate from production',()=>{
+ const m=JSON.parse(readFileSync('public/manifest.webmanifest')),base='https://switchstyles.github.io/fg-prep-test/';
+ same(m,JSON.parse(readFileSync('tests/reference/certified-test/manifest.webmanifest')));
+ for(const val of [m.id,m.scope,m.start_url,...m.icons.map(i=>i.src)])assert.ok(new URL(val,base).pathname.startsWith('/fg-prep-test/'));
+ assert.notEqual(new URL(m.id,base).href,new URL(m.id,'https://switchstyles.github.io/fg-prep/').href);
+});
+t('certified baseline parity','protected TEST deploy allowlist and all exact-count gates',()=>{
+ const deploy=readFileSync('.github/workflows/deploy.yml','utf8'),cert=readFileSync('.github/workflows/certify.yml','utf8'),reg=readFileSync('.github/workflows/regression.yml','utf8');
+ assert.match(deploy,/github\.repository == 'SwitchStyles\/fg-prep-test' && github\.ref == 'refs\/heads\/main'/);assert.match(deploy,/needs: \[regression\]/);assert.match(deploy,/node scripts\/verify-live\.mjs/);
+ assert.match(cert,/pull_request:\s*\n\s*branches: \[main\]/);assert.match(cert,/name: Prep TEST certification/);assert.match(cert,/Require all 506 checks/);assert.doesNotMatch(cert,/pages: write|id-token: write|deploy-pages/);
+ assert.match(reg,/# tests 218/);assert.match(reg,/# pass 218/);assert.match(readFileSync('scripts/check-browser-count.mjs','utf8'),/stats\.expected!==96/);
+});
+t('certified baseline parity','certified schema accepts synthetic overlap, history, sales, preferences and completed records',()=>{
+ let s=extend(replace(complete(),[dates[1]]));s=c.applySales(s,parseSales(sales()),dates);s=c.setTheme(c.setBuffer(s,2),'dark');s=c.changeCarry(s,dates[2],'beef',1.25);s=c.setDone(s,dates[2],'cheese',true);
+ same([certifiedTestDescriptor.id,certifiedTestDescriptor.backupSchema,certifiedTestDescriptor.storageSchema],[descriptor.id,descriptor.backupSchema,descriptor.storageSchema]);
+ let ref={format:'fg-calculator-backup',module:certifiedTestDescriptor.id,schema:certifiedTestDescriptor.backupSchema,data:s};same(decodeBackup(ref),s);same(encodeBackup(decodeBackup(ref)),ref);assert.ok(s.prepHistory.length&&s.forecastHistory.length&&s.weeks.length===2);throws(()=>decodeBackup({...ref,module:'order'}));throws(()=>decodeBackup({...ref,schema:99}));
+ dailyReport(s,dates[2]);weeklyReport(s,start);same(encodeBackup(s),ref);
+});
+t('certified baseline parity','exact frozen R7 reference hashes and TEST artifact allowlist',()=>{
+ const pinned={'app.mjs':'dbbaeb985fadc364a22cc6a1f35ef07b28933d797bbbf3f89bc1a51529f82233','index.html':'e8114ea83222893bd6a40ce37706737f4aa860ccc47ab45bd87f93e7fb67c693','manifest.webmanifest':'240bbf4fb94e3d778bad94206ccee203f32e14139ff389e1c866a423967dec89','module.mjs':'19c058d12194f781f1836728e3f1b7e33a2b73c9d57db9842b2b6a0a1aec7695','stamp.mjs':'2ca9bba9d1b5faf485f9a61f3912f8ecce98d51f888f9b4194912b2149b184f8','storage.mjs':'9475544ebd750ad6a1fa969fbe3151019c210e700ef3429d0963c85a7e742054','style.css':'a571a495139fd11bd368ac5d02c8f27daf6176ac5ffb984eab9a48e3347d7af0','sw.js':'7fb74d0d17f1cfb195eb40bfdc185ddeaa814dcc074da9b9b7d2fd48946d816b'};
+ for(const [name,hash] of Object.entries(pinned))assert.equal(createHash('sha256').update(readFileSync('tests/reference/certified-test/'+name)).digest('hex'),hash);
+ const m=JSON.parse(readFileSync('_site/asset-manifest.json'));
+ same(m.assets.map(a=>a.path).sort(),['app.mjs','backup.mjs','calculator.mjs','fixtures/forecast.csv','fixtures/next-week.csv','fixtures/replacement.csv','fixtures/sales.csv','icon-180.png','icon-192.png','icon-512.png','icon-maskable-512.png','import.mjs','index.html','manifest.webmanifest','module.mjs','storage.mjs','style.css','sw.js','sw-verify.js','version.json'].sort());
+ for(const path of ['tests','scripts','docs'])assert.equal(existsSync('_site/'+path),false);
+ // All report functionality is within the currently mapped native module assets.
+ assert.match(readFileSync('public/module.mjs','utf8'),/export function reportPDF/);
 });
