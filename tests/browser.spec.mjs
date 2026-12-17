@@ -141,7 +141,7 @@ test('Revision 4 offline keyboard entry and theme preserve local data after relo
 });
 test('Revision 4 stamped update keeps explicit and blank carryover completion and selected appearance',async({page:p,request})=>{
  test.setTimeout(90000);await init(p);await worker(p);await carry(p,'beef',1.25);await done(p,'cheese');await p.emulateMedia({colorScheme:'light'});await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');
- await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 6');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
+ await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 7');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
  await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('#carry-cheese')).toHaveValue('');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(p.locator('#bottomNav')).toBeVisible();await nav(p,'Settings');await expect(p.locator('#build-sha')).toHaveText('browser-test-r4');
 });
 
@@ -267,5 +267,56 @@ test('Revision 6 overlap import, calendar and saved carryover work offline',asyn
  await init(p);await worker(p);await control(request,'offline=1');await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.5);await p.reload();await expect(status(p)).toHaveText('Saved locally');await expect(p.locator('#carry-beef')).toHaveValue('1.5');await expect(p.locator('#week-select option')).toHaveCount(2);
 });
 test('Revision 6 actual synthetic rollback to frozen R5 build and re-upgrade preserves overlaps and data',async({page:p,request})=>{
- test.setTimeout(90000);await init(p);await worker(p);await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.25);await done(p,'cheese');await nav(p,'Settings');await control(request,'build=rollback-r5&rollback=1');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('#week-select option')).toHaveCount(2);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 5');await expect(p.locator('#build-sha')).toHaveText('rollback-r5');await control(request,'build=restored-r6');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 6');await expect(p.locator('#build-sha')).toHaveText('restored-r6');
+ test.setTimeout(90000);await init(p);await worker(p);await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.25);await done(p,'cheese');await nav(p,'Settings');await control(request,'build=rollback-r5&rollback=1');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('#week-select option')).toHaveCount(2);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 5');await expect(p.locator('#build-sha')).toHaveText('rollback-r5');await control(request,'build=restored-r7');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 7');await expect(p.locator('#build-sha')).toHaveText('restored-r7');
+});
+
+// Revision 7: four additional scenarios across all three browser engines.
+const dailyLabels=[
+ ['bacon','Sheets',''],['cheese','Sleeve','3 stacks = 1 sleeve'],
+ ['peppers','1/9 Pan','2 peppers = 1 pan'],['beef','Cases','1 Cambro = 1 case'],
+ ['dogs','Each',''],['jalapenos','1/9 Pan','8 peppers = 1 pan'],
+ ['lettuce','Heads','2 heads = 1 pan'],['mushrooms','80 oz Bags','1 bag = 1 pan'],
+ ['onions','1/3 Pan','7 onions = 1 pan'],['potatoAM','Bags','3 buckets = 1 bag'],
+ ['tomatoes','1/3 Pan','16 tomatoes = 1 pan'],['potatoPM','Bags','3 buckets = 1 bag'],
+ ['wraps','Heads','2 heads = 1 pan']
+];
+async function expectDailyLabels(p){
+ await expect(p.locator('.item header .item-unit')).toHaveCount(13);
+ for(const [id,unit,reference] of dailyLabels){
+  const label=p.locator('[data-item="'+id+'"] header .item-unit');
+  await expect(label.locator('.unit-name')).toHaveText(unit);
+  if(reference)await expect(label.locator('.unit-reference')).toHaveText('('+reference+')');
+  else await expect(label.locator('.unit-reference')).toHaveCount(0);
+ }
+}
+test('Revision 7 all 13 daily headers show approved units and references with unchanged synthetic build and prep numbers',async({page:p})=>{
+ await init(p);await expectDailyLabels(p);
+ for(const [id,n] of Object.entries({bacon:10,cheese:2,peppers:2,beef:3,dogs:20,jalapenos:2,lettuce:7,mushrooms:2,onions:2,potatoAM:3,tomatoes:2,potatoPM:1,wraps:2})){
+  await expect(p.locator('[data-build="'+id+'"]')).toHaveText(String(n));
+  await expect(p.locator('[data-prep="'+id+'"]')).toHaveText(String(n));
+ }
+ await expect(p.locator('.brand small')).toHaveText('v1.0.0 TEST · Revision 7');
+});
+test('Revision 7 unit references fit beside item names in light and dark themes at narrow, phone and desktop widths',async({page:p})=>{
+ await p.emulateMedia({colorScheme:'light'});await init(p);
+ for(const scheme of ['light','dark']){
+  await p.emulateMedia({colorScheme:scheme});await expect(p.locator('html')).toHaveAttribute('data-theme',scheme);
+  for(const width of [320,390,1024]){
+   await p.setViewportSize({width,height:844});
+   const fit=await p.locator('.item header').evaluateAll(headers=>headers.every(header=>{
+    const h=header.getBoundingClientRect(),title=header.querySelector('h3').getBoundingClientRect(),labels=header.querySelector('.item-unit'),u=labels.getBoundingClientRect();
+    return title.right<=u.left+1&&u.right<=h.right+1&&title.left>=h.left-1&&u.bottom<=h.bottom+1&&labels.scrollWidth<=labels.clientWidth+1&&[...labels.children].every(x=>x.scrollWidth<=x.clientWidth+1)&&parseFloat(getComputedStyle(labels).fontSize)>=12;
+   }));
+   expect(fit).toBeTruthy();expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  }
+ }
+});
+test('Revision 7 head-based lettuce entry preserves next navigation, zero shortcut and independent completion',async({page:p})=>{
+ await init(p);await p.locator('#carry-lettuce').focus();await p.keyboard.type('2');await expect(status(p)).toHaveText('Carryover saved');await expect(p.locator('[data-prep=lettuce]')).toHaveText('5');await p.keyboard.press('Enter');await expect(p.locator('#carry-mushrooms')).toBeFocused();await p.keyboard.press('Shift+Enter');await expect(p.locator('#carry-lettuce')).toBeFocused();
+ await done(p,'lettuce');await p.locator('[data-zero=lettuce]').click();await expect(status(p)).toHaveText('Carryover saved');await expect(p.locator('[data-prep=lettuce]')).toHaveText('7');await expect(p.locator('[data-done=lettuce]')).not.toBeChecked();await expect(p.locator('[data-prep=wraps]')).toHaveText('2');await expect(p.locator('#carry-wraps')).toBeDisabled();await expectDailyLabels(p);
+});
+test('Revision 7 stamped update and offline reload preserve all unit references, entries and completion',async({page:p,request})=>{
+ test.setTimeout(90000);await init(p);await worker(p);await carry(p,'lettuce',2);await carry(p,'beef',1.25);await done(p,'lettuce');await nav(p,'Settings');
+ await control(request,'build=browser-test-r7');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expectDailyLabels(p);
+ await worker(p);await control(request,'offline=1');await p.reload();await expect(status(p)).toHaveText('Saved locally');await expectDailyLabels(p);await expect(p.locator('#carry-lettuce')).toHaveValue('2');await expect(p.locator('[data-prep=lettuce]')).toHaveText('5');await expect(p.locator('[data-done=lettuce]')).toBeChecked();await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-prep=beef]')).toHaveText('2');
 });

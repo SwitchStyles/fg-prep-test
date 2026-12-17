@@ -180,3 +180,37 @@ const r6=[
  ['R6 overlapping backup validates and calculates identically under exact R5 source',()=>{let s=extend(withCarry(),[dates[4],...newDates]);let b=encodeBackup(s);same(r5.validate(b.data),s);same(r5.calculate(b.data),c.calculate(s));same(r5.weekly(b.data),c.weekly(s));same(r5.selectDay(b.data,dates[4]).days[dates[4]],s.days[dates[4]])}],
  ['R5 validator reads cleared and partially deleted R6 backups and recovery state',()=>{let s=newer(),deleted=c.deleteReport(s,start),cleared=c.clearPrepData(s);for(const v of [s,deleted,cleared])same(r5.validate(encodeBackup(v).data),v);same(decodeBackup(encodeBackup(s)),s)}]
 ];r6.forEach(([n,f])=>t('revision 6',n,f));
+
+// Revision 7: 16 display-contract and data-preservation checks.
+import {PREP_LABELS} from '../public/module.mjs';
+const approvedLabels={
+ bacon:['Sheets',''],cheese:['Sleeve','3 stacks = 1 sleeve'],
+ peppers:['1/9 Pan','2 peppers = 1 pan'],beef:['Cases','1 Cambro = 1 case'],
+ dogs:['Each',''],jalapenos:['1/9 Pan','8 peppers = 1 pan'],
+ lettuce:['Heads','2 heads = 1 pan'],mushrooms:['80 oz Bags','1 bag = 1 pan'],
+ onions:['1/3 Pan','7 onions = 1 pan'],potatoAM:['Bags','3 buckets = 1 bag'],
+ tomatoes:['1/3 Pan','16 tomatoes = 1 pan'],potatoPM:['Bags','3 buckets = 1 bag'],
+ wraps:['Heads','2 heads = 1 pan']
+};
+for(const [id,[unit,reference]] of Object.entries(approvedLabels))
+ t('revision 7',id+' approved daily unit and reference',()=>same(PREP_LABELS[id],{unit,reference}));
+t('revision 7','exactly one immutable display label per canonical item',()=>{
+ same(Object.keys(PREP_LABELS),c.ITEMS.map(i=>i.id));
+ assert.ok(Object.isFrozen(PREP_LABELS)&&Object.values(PREP_LABELS).every(Object.isFrozen));
+});
+t('revision 7','pinned R6 calculation, storage, backup and import sources are byte-for-byte unchanged',()=>{
+ for(const [name,hash] of Object.entries({
+  calculator:'331cb6c985bd6d7391ed1d0956ac7b54fac15bc2a5427e68aade8014411d9d85',
+  storage:'9475544ebd750ad6a1fa969fbe3151019c210e700ef3429d0963c85a7e742054',
+  backup:'59980cf0a2061427f4a41e90d68160203906921e7d5a95b0ab5b0075137bc045',
+  import:'3bed8eaffc1aaad3d2ad2709f2abb312d043260998891fe33778eb5d60744e44'
+ }))assert.equal(createHash('sha256').update(readFileSync('public/'+name+'.mjs')).digest('hex'),hash,name);
+});
+t('revision 7','head, case and bag values retain R5 calculations, CSV units and backup state',()=>{
+ let s=fresh();s=c.changeCarry(s,start,'lettuce',2);s=c.changeCarry(s,start,'beef',1.25);s=c.setDone(s,start,'cheese',true);
+ same(c.rowsFor(s.days[start]),r5.rowsFor(s.days[start]));
+ same(c.weekly(s,'build'),r5.weekly(s,'build'));same(c.exportWeek(s),r5.exportWeek(s));
+ same(r5.validate(decodeBackup(encodeBackup(s))),s);
+ assert.equal(row(s,'lettuce').prep,5);assert.equal(row(s,'wraps').prep,2);
+ assert.equal(row(s,'beef').prep,2);assert.equal(row(s,'potatoAM').prep,3);
+});
