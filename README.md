@@ -1,4 +1,4 @@
-# Prep Calculator v1.0.0 TEST Revision 6
+# Prep Calculator v1.0.0 TEST Revision 7
 
 Standalone feasibility build. **Synthetic fixtures only. Do not put operational data in Git, issues, CI artifacts or public backups.** No production deployment and no Operations Hub integration are authorized. The native contract is version 1; the standalone IndexedDB namespace is independent from any Suite module.
 
@@ -17,5 +17,8 @@ Import management permits deleting a selected saved report after showing counts 
 
 Revision 5 rollback point: commit `ef44c9965bc13e236382b69b19a1575a52fcc338`, branch `rollback/prep-v1.0.0-test-r5`. Storage and backup schemas remain version 1. Overlap is represented by fully populated saved seven-day references to the same date records, which the exact pinned R5 validator accepts. Test-only frozen R5 code in tests/reference provides a genuine service-worker downgrade/re-upgrade check with synthetic data. It is not deployed. Rolling view controls are unavailable in R5, but date data remains readable. A rollback changes software, not the operational data; deleting data is recoverable from the downloaded backup or most recent recovery snapshot.
 
+## Daily unit references (Revision 7)
+All 13 daily cards show the approved prep unit and conversion, where applicable, in the header. Cheese: Sleeve (3 stacks = 1 sleeve); green peppers: 1/9 Pan (2 peppers = 1 pan); ground beef: Cases (1 Cambro = 1 case); jalapeños: 1/9 Pan (8 peppers = 1 pan); shredded lettuce: Heads (2 heads = 1 pan); mushrooms: 80 oz Bags (1 bag = 1 pan); onions: 1/3 Pan (7 onions = 1 pan); potatoes AM/PM: Bags (3 buckets = 1 bag); tomatoes: 1/3 Pan (16 tomatoes = 1 pan); bacon: Sheets; hot dogs: Each; lettuce wraps: Heads (2 heads = 1 pan). The shredded lettuce and wraps quantities remain in heads. The one-Cambro reference does not change the 17.34 lb case or beef buffer. No formula, carryover, data schema, weekly unit, or CSV value changes. Revision 6 source baseline: 9cd53cfd7871550ea27f21bf7dd77756b0bf72af.
+
 ## Development
-`npm ci`, `npm test`, `npx playwright install --with-deps chromium firefox webkit`, `npm run test:browser`. `npm run build` stamps public assets; no data files except synthetic fixtures are deployed. All 372 planned regressions must pass before deployment (156 Node + 72 scenarios x 3 browsers). The Pages workflow only runs on this repository's main and verifies the same-build hashes on the live site. Physical iPhone verification is required before any further development or production approval.
+`npm ci`, `npm test`, `npx playwright install --with-deps chromium firefox webkit`, `npm run test:browser`. `npm run build` stamps public assets; no data files except synthetic fixtures are deployed. All 400 planned regressions must pass before deployment (172 Node + 76 scenarios x 3 browsers). The Pages workflow only runs on this repository's main and verifies the same-build hashes on the live site. Physical iPhone verification is required before any further development or production approval.
