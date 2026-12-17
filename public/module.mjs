@@ -4,7 +4,7 @@ export const PREP_LABELS=Object.freeze(Object.fromEntries([
  ['bacon','Sheets',''],
  ['cheese','Sleeve','3 stacks = 1 sleeve'],
  ['peppers','1/9 Pan','2 peppers = 1 pan'],
- ['beef','Cases','1 Cambro = 1 case'],
+ ['beef','Cases','1 cambro = 1 case'],
  ['dogs','Each',''],
  ['jalapenos','1/9 Pan','8 peppers = 1 pan'],
  ['lettuce','Heads','2 heads = 1 pan'],
