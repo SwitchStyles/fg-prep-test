@@ -106,3 +106,36 @@ test('Weekly draft landscape and seven labelled dates',()=>{let o=m.afternoonRep
 test('Partial weekly totals identified and missing dates are dashes',()=>{let o=m.afternoonReport(s,d,'weekly');for(const r of o.rows.slice(1)){eq(r[7],'—');assert.ok(r[8].endsWith('*'))}});
 test('Weekly uses one combined potato row plus same-date bacon',()=>{let o=m.afternoonReport(full,d,'weekly');eq(o.rows.filter(r=>r[0].startsWith('Potatoes')).length,1);assert.match(o.rows[0][0],/Bacon - morning/);eq(o.rows[0].length,9)});
 test('Unavailable draft prevents report; normal morning renderer untouched',()=>{throws(()=>m.afternoonReport(m.initialAfternoon(),d));eq(m.AFTERNOON_MAPPING.certified,false)});
+
+// R2: the reserved synthetic identity never defeats the actual-store check.
+const realAlpha='SIMULATED STORE ALPHA',realBeta='SIMULATED STORE BETA';
+const reportAlpha=make({store:realAlpha},'d'),reportBeta=make({store:realBeta},'e');
+const alpha=importState(reportAlpha);
+const demoReview=(state,reports,morning=realAlpha)=>m.reviewAfternoonWorkspaceImport('demo',state,reports,morning);
+const storeReview=(state,reports,morning=realAlpha)=>m.reviewAfternoonWorkspaceImport('store',state,reports,morning);
+test('R2 demo identity is exact reserved label',()=>eq(m.AFTERNOON_SYNTHETIC_STORE,syntheticStore));
+test('R2 demo permits built-in reports despite different morning store',()=>eq(demoReview(m.initialAfternoon(),[r]).next.store,syntheticStore));
+test('R2 demo rejects store report even when same as morning',()=>throws(()=>demoReview(m.initialAfternoon(),[reportAlpha]),/only synthetic practice reports/));
+test('R2 demo rejects alternate store identity',()=>throws(()=>demoReview(s,[reportBeta]),/only synthetic practice reports/));
+test('R2 real rejects synthetic even if morning is synthetic',()=>throws(()=>storeReview(m.initialAfternoon(),[r],syntheticStore),/switch to Synthetic/));
+test('R2 real accepts matching morning store',()=>eq(storeReview(m.initialAfternoon(),[reportAlpha]).next.store,realAlpha));
+test('R2 real rejects mismatched morning store',()=>throws(()=>storeReview(m.initialAfternoon(),[reportBeta]),/does not match morning/));
+test('R2 real rejects mismatch with previously imported afternoon store',()=>throws(()=>storeReview(alpha,[reportBeta],null),/does not match afternoon/));
+test('R2 real imports matching store if morning unbound',()=>eq(storeReview(m.initialAfternoon(),[reportAlpha],null).next.store,realAlpha));
+test('R2 mixed batch never partially imports into demo',()=>{let before=structuredClone(s);throws(()=>demoReview(s,[make({offset:1}),reportAlpha]));eq(s,before)});
+test('R2 mixed batch never partially imports into store',()=>{let before=structuredClone(alpha);throws(()=>storeReview(alpha,[make({store:realAlpha,offset:1}),r]));eq(alpha,before)});
+test('R2 invalid workspace rejected',()=>throws(()=>m.afternoonWorkspaceDB('unknown',null)));
+test('R2 empty legacy routes real to original and demo separately',()=>{eq(m.afternoonWorkspaceDB('store',null),m.AFTERNOON_DB);eq(m.afternoonWorkspaceDB('demo',null),m.AFTERNOON_DEMO_DB)});
+test('R2 prior real data retained in original namespace',()=>{eq(m.afternoonWorkspaceDB('store',realAlpha),m.AFTERNOON_DB);eq(m.afternoonWorkspaceDB('demo',realAlpha),m.AFTERNOON_DEMO_DB)});
+test('R2 R1 synthetic data retained in original namespace, store separately',()=>{eq(m.afternoonWorkspaceDB('demo',syntheticStore),m.AFTERNOON_DB);eq(m.afternoonWorkspaceDB('store',syntheticStore),m.AFTERNOON_REAL_DB)});
+test('R2 all three afternoon namespaces distinct and TEST-scoped',()=>{let names=[m.AFTERNOON_DB,m.AFTERNOON_DEMO_DB,m.AFTERNOON_REAL_DB];eq(new Set(names).size,3);assert.ok(names.every(x=>x.startsWith('fg-standalone-test-module-prep-afternoon')))});
+test('R2 store backup format unchanged',()=>eq(m.afternoonWorkspaceBackup('store',alpha),m.afternoonBackup(alpha)));
+test('R2 demo backup has distinct format and exact round trip',()=>{let b=m.afternoonWorkspaceBackup('demo',s);eq(b.format,'fg-prep-afternoon-synthetic-draft');eq(m.restoreAfternoonWorkspaceBackup('demo',b,syntheticStore,realAlpha),s)});
+test('R2 demo backup cannot restore into real',()=>throws(()=>m.restoreAfternoonWorkspaceBackup('store',m.afternoonWorkspaceBackup('demo',s),null,realAlpha),/Synthetic backup/));
+test('R2 store backup cannot restore into demo',()=>throws(()=>m.restoreAfternoonWorkspaceBackup('demo',m.afternoonBackup(alpha),syntheticStore,realAlpha),/Store backup/));
+test('R2 real backup rejects wrong morning or existing store',()=>{throws(()=>m.restoreAfternoonWorkspaceBackup('store',m.afternoonBackup(alpha),null,realBeta));throws(()=>m.restoreAfternoonWorkspaceBackup('store',m.afternoonBackup(alpha),realBeta,null))});
+test('R2 legacy synthetic backup remains recoverable only in demo',()=>{eq(m.restoreAfternoonWorkspaceBackup('demo',m.afternoonBackup(s),syntheticStore,realAlpha),s);throws(()=>m.restoreAfternoonWorkspaceBackup('store',m.afternoonBackup(s),null,null))});
+test('R2 forged demo format cannot bypass store identity',()=>throws(()=>m.restoreAfternoonWorkspaceBackup('demo',{...m.afternoonBackup(alpha),format:'fg-prep-afternoon-synthetic-draft'})));
+test('R2 synthetic empty backup preserves reserved identity on restore',()=>eq(m.restoreAfternoonWorkspaceBackup('demo',{...m.afternoonBackup(m.initialAfternoon()),format:'fg-prep-afternoon-synthetic-draft'}).store,syntheticStore));
+test('R2 demo report explicitly marked synthetic and uncertified, actual store not mislabeled',()=>{for(const kind of ['daily','weekly']){assert.match(m.afternoonReport(s,d,kind).notes[0],/SYNTHETIC DATA/);assert.doesNotMatch(m.afternoonReport(alpha,d,kind).notes[0],/SYNTHETIC DATA/);assert.match(new TextDecoder().decode(m.reportPDF(m.afternoonReport(s,d,kind))),/SYNTHETIC DATA/)}eq(m.AFTERNOON_MAPPING.certified,false)});
+test('R2 actual downloaded A/B and revision C use correct review and quantities',async()=>{const parse=(name,v)=>m.parsePreProductionFile(name,Buffer.from(v));const a=await parse('a.csv',m.afternoonDemoCSV(0)),b=await parse('b.csv',m.afternoonDemoCSV(1)),c=await parse('c.csv',m.afternoonDemoCSV(0).replace('2030-01-01T12:00:00','2030-01-02T12:00:00').replace('"2030-01-07","Lunch","P00003","Ground beef","1.20"','"2030-01-07","Lunch","P00003","Ground beef","18.54"'));let state=demoReview(m.initialAfternoon(),[a]).next;eq(Object.keys(state.dates).length,7);state=demoReview(state,[b]).next;eq(Object.keys(state.dates).length,8);let next=demoReview(state,[c]);eq(next.counts,{added:0,identical:6,revised:1,older:0,conflicts:0});eq(m.afternoonDemand(next.next,d).quantities.P00003,'20.14');eq(m.afternoonDemand(state,d).quantities.P00003,'2.8')});
