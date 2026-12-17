@@ -311,7 +311,7 @@ t('certified baseline parity','release stamp and visible TEST identity',()=>{
  execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'prep-r1-certification'}});
  same(JSON.parse(readFileSync('_site/version.json')),{version:'1.2.0',revision:1,environment:'TEST',sha:'prep-r1-certification'});
  assert.match(readFileSync('public/index.html','utf8'),/<title>Prep Calculator TEST<\/title>/);
- assert.match(readFileSync('public/index.html','utf8'),/v1\.1\.0 TEST · Revision 1/);
+ assert.match(readFileSync('public/index.html','utf8'),/v1\.2\.0 TEST · Revision 1/);
 });
 t('certified baseline parity','namespace and journal byte-identical to certified TEST and distinct from production and Suite',()=>{
  assert.equal(DB_NAME,'fg-standalone-test-module-prep');assert.notEqual(DB_NAME,'fg-standalone-production-module-prep');assert.notEqual(DB_NAME,'fg-suite-test-module-prep');

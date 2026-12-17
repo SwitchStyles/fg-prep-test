@@ -74,7 +74,7 @@ test('Conservation over adjacent windows per ingredient',()=>{for(let j=1;j<PROD
 test('Decimal addition without binary float drift',()=>eq(m.addSource('0.10','0.20'),'0.3'));
 test('Exact eight decimal places',()=>eq(m.addSource('0.12345678','0.00000001'),'0.12345679'));
 // 12 holiday and calendar scenarios
-test('Date selection preserves month boundary',()=>eq(m.setAfternoonDate(s,'2030-02-01').selected,'2030-02-01'));
+test('Date selection preserves month boundary and store-local today',()=>{eq(m.setAfternoonDate(s,'2030-02-01').selected,'2030-02-01');eq(m.afternoonBusinessDate(new Date('2030-02-01T03:00:00Z')),'2030-01-31')});
 test('Adjacent year boundary',()=>eq(m.afternoonDemand(m.initialAfternoon(),'2030-12-31').tomorrow,'2031-01-01'));
 test('DST spring business date advances once',()=>eq(m.afternoonDemand(m.initialAfternoon(),'2030-03-10').tomorrow,'2030-03-11'));
 test('DST fall business date advances once',()=>eq(m.afternoonDemand(m.initialAfternoon(),'2030-11-03').tomorrow,'2030-11-04'));
@@ -85,7 +85,7 @@ test('Closure conflicts with nonzero action',()=>assert.match(m.afternoonDemand(
 test('No closure note rejected',()=>throws(()=>m.setAfternoonSchedule(s,d,'closed','')));
 test('Modified hours preserve source quantities',()=>eq(m.afternoonDemand(m.setAfternoonSchedule(s,d,'shortened','Verified fictional hours'),d).quantities,m.afternoonDemand(s,d).quantities));
 test('Confirmed holiday closure never bridges next shift',()=>{let v=m.setAfternoonSchedule(s,d,'closed','Verified fictional closure');eq(m.afternoonDemand(v,d).ready,false);eq(m.afternoonDemand(v,d).quantities.P00003,null)});
-test('Two empty periods avoid default buffers',()=>{let v=m.setAfternoonSchedule(m.initialAfternoon(),d,'early-before4','Verified fictional close');v=m.setAfternoonSchedule(v,day(1),'closed','Verified fictional close');assert.ok(m.afternoonRows(v,d).filter(r=>r.id!=='bacon').every(r=>r.build===0))});
+test('No 4 PM shift: two empty periods do not generate prep instructions',()=>{let v=m.setAfternoonSchedule(m.initialAfternoon(),d,'early-before4','Verified fictional close');v=m.setAfternoonSchedule(v,day(1),'closed','Verified fictional close');assert.ok(m.afternoonRows(v,d).filter(r=>r.id!=='bacon').every(r=>r.build===null))});
 // 12 persistence and gate scenarios
 test('Mapping hard-locked and immutable',()=>{eq(m.AFTERNOON_MAPPING.certified,false);assert.ok(Object.isFrozen(m.AFTERNOON_MAPPING))});
 test('Backup cannot add certification',()=>throws(()=>m.validateAfternoon({...s,certified:true})));

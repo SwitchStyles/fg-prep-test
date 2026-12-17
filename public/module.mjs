@@ -126,6 +126,10 @@ const ids=PRODUCTS.map(x=>x.id),idset=new Set(ids),aid='P00001',potato='P00012';
 const afFail=m=>{throw Error(m)},afClone=x=>structuredClone(x);
 const afExact=(x,keys)=>plain(x)&&Object.keys(x).sort().join('|')===keys.slice().sort().join('|');
 const afDate=d=>typeof d==='string'&&dateKey(d)===d;
+export function afternoonBusinessDate(now=new Date()){
+ const fields=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]));
+ return dateKey(fields.year+'-'+fields.month+'-'+fields.day);
+}
 const afStamp=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(s)&&afDate(s.slice(0,10))&&Number(s.slice(11,13))<24&&Number(s.slice(14,16))<60&&Number(s.slice(17,19))<60;
 const afDecimal=v=>{
  const s=String(v).trim();
@@ -325,17 +329,17 @@ function baconPart(s,d){
 }
 export function afternoonDemand(state,d){
  const s=validateAfternoon(state);if(!afDate(d))afFail('Invalid draft date');
- const tomorrow=nextDate(d),a=periodPart(s,d,AFTERNOON_MAPPING.dinner),b=periodPart(s,tomorrow,AFTERNOON_MAPPING.opening),bacon=baconPart(s,d),shiftClosed=s.schedule[d]?.kind==='closed';
+ const tomorrow=nextDate(d),a=periodPart(s,d,AFTERNOON_MAPPING.dinner),b=periodPart(s,tomorrow,AFTERNOON_MAPPING.opening),bacon=baconPart(s,d),shiftClosed=['closed','early-before4'].includes(s.schedule[d]?.kind);
  const ready=!!(a.values&&b.values)&&!shiftClosed;
  const quantities=Object.fromEntries(ids.map(id=>[id,id===aid?bacon.value:ready?addSource(a.values[id],b.values[id]):null]));
- const noBusiness=ready&&ids.every(id=>a.values[id]==='0'&&b.values[id]==='0')&&(s.schedule[d]?.kind==='early-before4')&&(s.schedule[tomorrow]?.kind==='closed');
+ const noBusiness=false; // A confirmed missing 4 PM shift is unavailable, not a new prep instruction.
  return {date:d,tomorrow,quantities,ready,baconReady:bacon.value!==null,shiftClosed,noBusiness,issues:[a.reason,b.reason,bacon.reason,shiftClosed?'No afternoon shift scheduled; manager must plan approved alternate coverage.':''].filter(Boolean),parts:{dinner:a.values,opening:b.values}};
 }
 export function afternoonRows(s,d){
  const demand=afternoonDemand(s,d),q=demand.quantities;
  return afItems.map(i=>{
   const raw=q[i.product],onHand=i.fixed?0:s.carry[d]?.[i.id]??null;
-  const build=raw===null?null:i.id==='potatoAM'?(demand.noBusiness?0:Number(raw)/50+s.potatoBuffer):i.id!=='bacon'&&demand.noBusiness?0:i.formula(Number(raw),s.beefBuffer);
+  const build=raw===null?null:i.id==='potatoAM'?Number(raw)/50+s.potatoBuffer:i.formula(Number(raw),s.beefBuffer);
   return {id:i.id,name:i.id==='bacon'?'Bacon - morning':i.id==='potatoAM'?'Potatoes':i.name,unit:PREP_LABELS[i.id].unit,raw,build,onHand,prep:build===null?null:ceil(Math.max(0,build-(onHand??0))),fixed:i.fixed};
  });
 }
