@@ -327,7 +327,7 @@ t('certified baseline parity','install identity relative to TEST scope and separ
 t('certified baseline parity','protected TEST deploy allowlist and all exact-count gates',()=>{
  const deploy=readFileSync('.github/workflows/deploy.yml','utf8'),cert=readFileSync('.github/workflows/certify.yml','utf8'),reg=readFileSync('.github/workflows/regression.yml','utf8');
  assert.match(deploy,/github\.repository == 'SwitchStyles\/fg-prep-test' && github\.ref == 'refs\/heads\/main'/);assert.match(deploy,/needs: \[regression\]/);assert.match(deploy,/node scripts\/verify-live\.mjs/);
- assert.match(cert,/pull_request:\s*\n\s*branches: \[main\]/);assert.match(cert,/name: Prep TEST certification/);assert.match(cert,/Require all 870 checks/);assert.doesNotMatch(cert,/pages: write|id-token: write|deploy-pages/);
+ assert.match(cert,/pull_request:\s*\n\s*branches: \[main\]/);assert.match(cert,/name: Prep TEST certification/);assert.match(cert,/Require all 921 checks/);assert.doesNotMatch(cert,/pages: write|id-token: write|deploy-pages/);
  assert.match(reg,/# tests 480/);assert.match(reg,/# pass 480/);assert.match(reg,/Browser 147 checks/);assert.match(readFileSync('scripts/check-browser-count.mjs','utf8'),/stats\.expected!==147/);
 });
 t('certified baseline parity','certified schema accepts synthetic overlap, history, sales, preferences and completed records',()=>{

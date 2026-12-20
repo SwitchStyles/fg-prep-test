@@ -1,4 +1,4 @@
-export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.2.1',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Revision 1: isolated synthetic practice workspace, reviewed XLSX/CSV imports, preserved store identity and morning contract. Operational mapping not certified.'});
+export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.2.1',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Revision 1: standardized header artwork, title, version, appearance control and connectivity. Existing morning and afternoon field-trial storage and calculations unchanged; operational mapping not certified.'});
 // Presentation only; canonical calculator units, quantities and exports remain unchanged.
 export const PREP_LABELS=Object.freeze(Object.fromEntries([
  ['bacon','Sheets',''],
