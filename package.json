@@ -1,2 +1,2 @@
-{"name":"fg-prep-test","private":true,"version":"1.2.0","type":"module","devDependencies":{"@playwright/test":"1.56.1"},"scripts":{"test":"node --test --test-reporter=tap tests/unit.test.mjs tests/afternoon.test.mjs","test:browser":"playwright test","build":"node scripts/stamp.mjs"}}
+{"name":"fg-prep-test","private":true,"version":"1.2.1","type":"module","devDependencies":{"@playwright/test":"1.56.1"},"scripts":{"test":"node --test --test-reporter=tap tests/unit.test.mjs tests/afternoon.test.mjs","test:browser":"playwright test","build":"node scripts/stamp.mjs"}}
 
