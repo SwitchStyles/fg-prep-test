@@ -31,6 +31,23 @@ export function dateKey(x){
  return d.toISOString().slice(0,10);
 }
 export function nextDate(d,n=1){let v=new Date(dateKey(d)+'T00:00:00Z');v.setUTCDate(v.getUTCDate()+n);return v.toISOString().slice(0,10)}
+// Only omissions bounded by source dates establish a closure. The report
+// generation timestamp is not necessarily the requested first action date.
+export function sourceWindow(dates){
+ if(!dates.length||dates.length>7)fail('Expected 1 to 7 source dates');
+ const all=weekDates(dates[0]);
+ if(dates.some(d=>!all.includes(d)))fail('Expected source dates within seven calendar days');
+ return {all,closed:all.filter(d=>d<dates.at(-1)&&!dates.includes(d)),unknown:all.filter(d=>d>dates.at(-1))};
+}
+export const zeroQuantities=()=>Object.fromEntries(PRODUCTS.map(p=>[p.id,0]));
+export const dayStatus=d=>d?.status??(d?'open':'unknown');
+export const operating=d=>dayStatus(d)==='open';
+export const reportStatus=(r,d)=>r.closedDates?.includes(d)?'closed':r.unknownDates?.includes(d)?'unknown':'open';
+export function normalizeForecast(r){
+ const dates=Object.keys(r.days).sort(),{all,closed,unknown}=sourceWindow(dates);
+ return {...r,start:dates[0],days:Object.fromEntries(all.map(d=>[d,r.days[d]??zeroQuantities()])),...(closed.length?{closedDates:closed}:{}),...(unknown.length?{unknownDates:unknown}:{})};
+}
+export function forecastSame(old,r,d){return dayStatus(old)===reportStatus(r,d)&&PRODUCTS.every(p=>old.quantities[p.id]===r.days[d][p.id])}
 export function weekDates(d){return Array.from({length:7},(_,i)=>nextDate(d,i))}
 export function localToday(now=new Date()){
  return dateKey([now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-'));
@@ -48,11 +65,11 @@ export const emptyDone=()=>Object.fromEntries(ITEMS.map(i=>[i.id,false]));
 export function rowsFor(day){
  const q=quantities(day.quantities);if(!num(day.buffer,100))fail('Invalid beef buffer');
  return ITEMS.map(i=>{let on=day.onHand[i.id];if(i.fixed&&on!==0)fail('Fixed carryover must be zero');if(on!==null&&!num(on))fail('Invalid on hand');
- let build=i.formula(q[i.product],day.buffer);return {id:i.id,name:i.name,unit:i.unit,build,onHand:on,prep:ceil(Math.max(0,build-(on??0))),done:!!day.done[i.id],fixed:i.fixed}});
+ let build=dayStatus(day)==='closed'?0:dayStatus(day)==='unknown'?null:i.formula(q[i.product],day.buffer);return {id:i.id,name:i.name,unit:i.unit,build,onHand:on,prep:build===null?null:ceil(Math.max(0,build-(on??0))),done:!!day.done[i.id],fixed:i.fixed}});
 }
 export const initial=()=>({store:null,buffer:1,theme:'system',activeWeek:null,activeDate:null,days:{},weeks:[],sales:{},forecastHistory:[],prepHistory:[]});
 const dayKeys=['quantities','buffer','onHand','done','completed','source'];
-function validateDay(d){exact(d,dayKeys,'prep day');quantities(d.quantities);exact(d.onHand,ITEMS.map(i=>i.id),'carryover');exact(d.done,ITEMS.map(i=>i.id),'completion flags');if(!num(d.buffer,100)||typeof d.completed!=='boolean'||!cleanText(d.source,500)||!Object.values(d.done).every(v=>typeof v==='boolean'))fail('Invalid day details');const rows=rowsFor(d);if(d.completed&&rows.some(r=>!r.done))fail('Invalid completion');return d}
+function validateDay(d){exact(d,Object.hasOwn(d,'status')?[...dayKeys,'status']:dayKeys,'prep day');if(Object.hasOwn(d,'status')&&(!['closed','unknown'].includes(d.status)||Object.values(d.quantities).some(n=>n!==0)||d.completed||Object.values(d.done).some(Boolean)))fail('Invalid non-operating day');quantities(d.quantities);exact(d.onHand,ITEMS.map(i=>i.id),'carryover');exact(d.done,ITEMS.map(i=>i.id),'completion flags');if(!num(d.buffer,100)||typeof d.completed!=='boolean'||!cleanText(d.source,500)||!Object.values(d.done).every(v=>typeof v==='boolean'))fail('Invalid day details');const rows=rowsFor(d);if(d.completed&&rows.some(r=>!r.done))fail('Invalid completion');return d}
 export function validate(v){
  exact(v,Object.keys(initial()),'Prep state');if(v.store!==null&&!cleanText(v.store,200)||!num(v.buffer,100)||!['light','dark','system'].includes(v.theme)||!plain(v.days)||!plain(v.sales)||!Array.isArray(v.weeks)||!Array.isArray(v.forecastHistory)||!Array.isArray(v.prepHistory))fail('Invalid Prep state');
  if(v.weeks.length>520||v.forecastHistory.length>10000||v.prepHistory.length>10000)fail('Backup exceeds bounds');
@@ -61,33 +78,36 @@ export function validate(v){
  if(v.activeWeek===null?v.activeDate!==null:!v.weeks.includes(v.activeWeek)||!weekDates(v.activeWeek).includes(v.activeDate))fail('Invalid selected week');
  for(const d of Object.keys(v.days))if(!v.weeks.some(w=>weekDates(w).includes(d)))fail('Orphan day');
  for(const [d,s] of Object.entries(v.sales)){if(dateKey(d)!==d||!num(s,1e9))fail('Invalid sales metadata')}
- for(const h of v.forecastHistory){exact(h,['date','previous','replacement','at'],'forecast history');dateKey(h.date);validateDay(h.previous);quantities(h.replacement);if(!cleanText(h.at))fail('Invalid history stamp')}
+ for(const h of v.forecastHistory){exact(h,Object.hasOwn(h,'replacementStatus')?['date','previous','replacement','at','replacementStatus']:['date','previous','replacement','at'],'forecast history');if(Object.hasOwn(h,'replacementStatus')&&(!['closed','unknown'].includes(h.replacementStatus)||Object.values(h.replacement).some(n=>n!==0)))fail('Invalid replacement status');dateKey(h.date);validateDay(h.previous);quantities(h.replacement);if(!cleanText(h.at))fail('Invalid history stamp')}
  for(const h of v.prepHistory){exact(h,['date','day','at','reason'],'prep history');dateKey(h.date);validateDay(h.day);if(!h.day.completed||!cleanText(h.at)||!['completed','reopened'].includes(h.reason))fail('Invalid prep history')}
  if(v.store===null&&(Object.keys(v.days).length||Object.keys(v.sales).length))fail('Missing store identity');return clone(v);
 }
 export function calculate(state){const s=validate(state);return s.activeDate?rowsFor(s.days[s.activeDate]):[]}
-export function newDay(q,buffer,source){return {quantities:quantities(q),buffer,onHand:emptyCarry(),done:emptyDone(),completed:false,source}}
+export function newDay(q,buffer,source,status='open'){return {quantities:quantities(q),buffer,onHand:emptyCarry(),done:emptyDone(),completed:false,source,...(status==='open'?{}:{status})}}
 export function applyForecast(state,report,{mode='replace',dates=[],reopen=[]}={},at=new Date().toISOString()){
  const s=validate(state);if(s.store!==null&&s.store!==report.store)fail('Report store does not match this calculator');
  const all=weekDates(report.start);if(Object.keys(report.days).length!==7||all.some(d=>!report.days[d]))fail('Report must contain seven consecutive dates');
  if(!cleanText(report.store,200)||!cleanText(report.source))fail('Invalid report metadata');
+ const closed=report.closedDates??[],unknown=report.unknownDates??[];
+ if(!Array.isArray(closed)||!Array.isArray(unknown)||new Set([...closed,...unknown]).size!==closed.length+unknown.length||[...closed,...unknown].some(d=>!all.includes(d)||Object.values(report.days[d]).some(n=>n!==0)))fail('Invalid report date status');
  all.forEach(d=>quantities(report.days[d]));
  if(!Array.isArray(dates)||new Set(dates).size!==dates.length||dates.some(d=>!all.includes(d)))fail('Invalid selection');
  if(mode==='new'){
   if(dates.length!==7||all.some(d=>!dates.includes(d))||all.some(d=>s.days[d]))fail('New week requires seven new dates with no overlap');
-  all.forEach(d=>s.days[d]=newDay(report.days[d],s.buffer,report.source));s.weeks.push(report.start);s.weeks.sort();s.activeWeek=report.start;s.activeDate=report.start;
+  all.forEach(d=>s.days[d]=newDay(report.days[d],s.buffer,report.source,reportStatus(report,d)));s.weeks.push(report.start);s.weeks.sort();s.activeWeek=report.start;s.activeDate=report.start;
  }else if(mode==='replace'||mode==='extend'){
   const missing=all.filter(d=>!s.days[d]);
   if(mode==='replace'&&(!dates.length||dates.some(d=>!s.days[d])))fail('Select existing dates only');
   if(mode==='extend'&&(!missing.length||missing.length===7||missing.some(d=>!dates.includes(d))))fail('Extension requires all new dates; existing dates are optional');
   for(const date of dates){
    const old=s.days[date];
-   if(!old){s.days[date]=newDay(report.days[date],s.buffer,report.source);continue}
+   if(!old){s.days[date]=newDay(report.days[date],s.buffer,report.source,reportStatus(report,date));continue}
    if(old.completed&&!reopen.includes(date))fail('Completed date requires explicit reopening');
-   if(PRODUCTS.every(p=>old.quantities[p.id]===report.days[date][p.id]))fail('Selected forecast is unchanged: '+date);
-   s.forecastHistory.push({date,previous:clone(old),replacement:clone(report.days[date]),at});
+   if(reportStatus(report,date)==='unknown')fail('Unknown date cannot overwrite saved data');
+   if(forecastSame(old,report,date))fail('Selected forecast is unchanged: '+date);
+   s.forecastHistory.push({date,previous:clone(old),replacement:clone(report.days[date]),at,...(reportStatus(report,date)==='open'?{}:{replacementStatus:reportStatus(report,date)})});
    if(old.completed)s.prepHistory.push({date,day:clone(old),at,reason:'reopened'});
-   s.days[date]={...old,quantities:quantities(report.days[date]),source:report.source,done:emptyDone(),completed:false};
+   const {status:priorStatus,...prior}=old;s.days[date]={...prior,...(reportStatus(report,date)==='open'?{}:{status:reportStatus(report,date)}),quantities:quantities(report.days[date]),source:report.source,done:emptyDone(),completed:false};
   }
   if(mode==='extend'){s.weeks.push(report.start);s.weeks.sort();s.activeWeek=report.start;s.activeDate=report.start}
  }else fail('Unknown import mode');
@@ -116,11 +136,11 @@ export function deleteReport(s,start){
 export function clearPrepData(s){
  s=validate(s);return validate({...initial(),theme:s.theme,buffer:s.buffer});
 }
-export function changeCarry(s,date,id,value){s=validate(s);const d=s.days[date],i=ITEMS.find(x=>x.id===id);if(!d||d.completed||!i||i.fixed||value!==null&&!num(value))fail('Carryover cannot be changed');if(d.onHand[id]!==value){d.onHand[id]=value;d.done[id]=false;}return validate(s)}
-export function setDone(s,date,id,value){s=validate(s);const d=s.days[date];if(!d||d.completed||typeof value!=='boolean'||!ITEMS.some(i=>i.id===id))fail('Completion cannot be changed');d.done[id]=value;return validate(s)}
-export function finishDay(s,date,at=new Date().toISOString()){s=validate(s);const d=s.days[date];if(!d||d.completed||rowsFor(d).some(r=>!r.done))fail('Complete every item first');d.completed=true;s.prepHistory.push({date,day:clone(d),at,reason:'completed'});return validate(s)}
+export function changeCarry(s,date,id,value){s=validate(s);const d=s.days[date],i=ITEMS.find(x=>x.id===id);if(!d||!operating(d)||d.completed||!i||i.fixed||value!==null&&!num(value))fail('Carryover cannot be changed');if(d.onHand[id]!==value){d.onHand[id]=value;d.done[id]=false;}return validate(s)}
+export function setDone(s,date,id,value){s=validate(s);const d=s.days[date];if(!d||!operating(d)||d.completed||typeof value!=='boolean'||!ITEMS.some(i=>i.id===id))fail('Completion cannot be changed');d.done[id]=value;return validate(s)}
+export function finishDay(s,date,at=new Date().toISOString()){s=validate(s);const d=s.days[date];if(!d||!operating(d)||d.completed||rowsFor(d).some(r=>!r.done))fail('Complete every item first');d.completed=true;s.prepHistory.push({date,day:clone(d),at,reason:'completed'});return validate(s)}
 export function reopenDay(s,date,at=new Date().toISOString()){s=validate(s);const d=s.days[date];if(!d?.completed)fail('Day is not completed');s.prepHistory.push({date,day:clone(d),at,reason:'reopened'});d.completed=false;d.done=emptyDone();return validate(s)}
-export function setBuffer(s,value,dates=[]){s=validate(s);if(!num(value,100)||dates.some(d=>!s.days[d]||s.days[d].completed))fail('Invalid buffer or completed date');s.buffer=value;dates.forEach(d=>{s.days[d].buffer=value;s.days[d].done.beef=false});return validate(s)}
+export function setBuffer(s,value,dates=[]){s=validate(s);if(!num(value,100)||dates.some(d=>!operating(s.days[d])||s.days[d].completed))fail('Invalid buffer or completed date');s.buffer=value;dates.forEach(d=>{s.days[d].buffer=value;s.days[d].done.beef=false});return validate(s)}
 export function setTheme(s,value){s=validate(s);s.theme=value;return validate(s)}
 export function applySales(s,r,dates){s=validate(s);if(s.store!==null&&s.store!==r.store)fail('Sales store does not match');if(!cleanText(r.store,200)||!dates.length||new Set(dates).size!==dates.length||dates.some(d=>!Object.hasOwn(r.days,d)))fail('Invalid sales selection');dates.forEach(d=>{s.sales[dateKey(d)]=r.days[d]});s.store=r.store;return validate(s)}
 export function weekly(s,mode='prep',start=s.activeWeek){
@@ -128,4 +148,4 @@ export function weekly(s,mode='prep',start=s.activeWeek){
  const dayRows=weekDates(start).map(d=>s.days[d]?rowsFor(s.days[d]):null);
  return ITEMS.map(i=>{const amounts=dayRows.map(rows=>{const r=rows?.find(v=>v.id===i.id);return r?(mode==='build'?r.build:r.prep):null});return {id:i.id,name:i.name,unit:i.unit,values:amounts,total:amounts.every(v=>v!==null)?amounts.reduce((n,v)=>n+v,0):null}});
 }
-export function exportWeek(s,mode='prep',start=s.activeWeek){if(!start)fail('Import a week first');return [['Item','Unit',...weekDates(start),'Total'],...weekly(s,mode,start).map(r=>[r.name,r.unit,...r.values.map(v=>v??''),r.total??''])].map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n'}
+export function exportWeek(s,mode='prep',start=s.activeWeek){if(!start)fail('Import a week first');return [['Item','Unit',...weekDates(start).map(d=>dayStatus(s.days[d])==='closed'?d+' CLOSED':d),'Total'],...weekly(s,mode,start).map(r=>[r.name,r.unit,...r.values.map(v=>v??''),r.total??''])].map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n'}

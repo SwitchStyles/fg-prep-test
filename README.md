@@ -59,3 +59,13 @@ R2 adds 26 Node checks and 12 browser scenarios per engine to the 808 R1 regress
 
 ## v1.2.1 TEST Revision 1 — header standardization
 Existing artwork, uniform 44px header controls, browser connectivity state, and unchanged morning/afternoon calculation and storage contracts. Adds 17 browser checks per engine. Physical iPhone gate required.
+
+## v1.2.2 TEST Revision 1 — Holiday Import Hotfix
+
+A 7-day report can omit complete operating dates. Complete dates still require all eleven products (every action in an unsummarized report); duplicate, invalid, wrong-unit, wrong-store and out-of-range data remain blocked. A missing date **between** complete source dates is marked CLOSED, including consecutive closures. Dates outside evidenced coverage are not assumed closed: the generation timestamp does not identify the requested action range. Any trailing unverified cells in the seven-day view are forecast unavailable, not zero. Review labels expose the distinction before committing.
+
+Closed dates contribute zero to all 13 morning items (including buffers/fixed items), have no carryover or completion controls, and can be inspected explicitly; automatic Today selection advances to the next available operating day. Weekly totals and CSV/PDF distinguish closures from unknown dates. Afternoon TEST drafts use zero for an inferred closed opening period but never bridge a closed 4 PM shift; missing split data remains unavailable. Existing saved forecasts cannot be overwritten without explicit morning selection / completed-day reopening, or a nonconflicting afternoon review. A subsequent actual date may replace a closure; old carryover and history remain available.
+
+Storage namespaces, transactional storage and backup envelope remain unchanged. Existing backups are accepted unchanged. Backups that contain new closed/unknown records require v1.2.2 or later; older strict readers reject these without resetting stored data. Keep a pre-update backup if rollback is needed. Do not roll back with new holiday records without retaining a separate current backup.
+
+The old R6 calculation and import source hashes are preserved in exact frozen test references. The live calculator/import hashes are separately pinned for this release; storage and backup hashes remain pinned to the original live files. Existing calculation parity and exact-count gates remain active. All public fixtures are synthetic.
