@@ -1,4 +1,4 @@
-import {PRODUCTS,dateKey,weekDates,fail,cleanText,num} from './calculator.mjs';
+import {PRODUCTS,dateKey,weekDates,fail,cleanText,num,normalizeForecast} from './calculator.mjs';
 export function readCSV(text){
  if(typeof text!=='string'||text.length>2e6||text.includes('\0'))fail('Invalid CSV file');
  let rows=[],row=[],field='',quoted=false,closed=false;
@@ -20,8 +20,8 @@ export function parseForecast(text){
  for(const r of records){if(r.length!==7)fail('Invalid report row');const date=dateKey(r[ix('Action Date')]),id=r[ix('Product Number')].trim(),p=PRODUCTS.find(x=>x.id===id);
  if(!p)fail('Unknown ingredient: '+id);if(r[ix('Inv. Unit')].trim()!==p.unit)fail('Incorrect unit for '+id);if(!r[ix('Product Name')].trim())fail('Missing ingredient name');
  const d=days[date]??(days[date]={});if(Object.hasOwn(d,id))fail('Duplicate date/product');d[id]=number(r[ix('Quantity')]);
- }const dates=Object.keys(days).sort();if(dates.length!==7||weekDates(dates[0]).some(d=>!days[d]))fail('Expected seven consecutive dates');
+ }const dates=Object.keys(days).sort();
  if(dates.some(d=>PRODUCTS.some(p=>!Object.hasOwn(days[d],p.id))))fail('Missing ingredient for date');
- return {...m,start:dates[0],days};
+ return normalizeForecast({...m,days});
 }
 export function parseSales(text){const rows=readCSV(text),m=meta(rows,'Sales Forecast for Week Ending'),header=rows.find(r=>r.length===9&&r[1].includes('Week Ending')),line=rows.filter(r=>r[0]==='Total Forecasted Sales');if(!header||line.length!==1||line[0].length!==9)fail('Missing sales forecast');let dates=header.slice(2).map(x=>dateKey(x.trim().split(/\r?\n/).at(-1)));if(weekDates(dates[0]).some((d,i)=>d!==dates[i]))fail('Invalid sales dates');if(dateKey(header[1].trim().split(/\r?\n/).at(-1))!==dates[6])fail('Incorrect sales week ending');return {...m,start:dates[0],days:Object.fromEntries(dates.map((d,i)=>[d,number(line[0][i+2],{currency:true})]))}}

@@ -119,7 +119,7 @@ const viewTests=[
  ['sales replacement leaves other sales unchanged',()=>{let r=parseSales(sales()),s=c.applySales(fresh(),r,dates);r.days[start]=999;let n=c.applySales(s,r,[start]);assert.equal(n.sales[start],999);assert.equal(n.sales[dates[1]],1100)}]
 ];viewTests.forEach(([n,f])=>t('view',n,f));
 const contractTests=[
- ['native descriptor identity',()=>same([descriptor.id,descriptor.version,descriptor.contract],['prep','1.2.1',1])],
+ ['native descriptor identity',()=>same([descriptor.id,descriptor.version,descriptor.contract],['prep','1.2.2',1])],
  ['native required capabilities',()=>same(descriptor.capabilities,['offline','backup','calculate'])],
  ['native schema versions',()=>same([descriptor.storageSchema,descriptor.backupSchema],[1,1])],
  ['standalone namespace separate',()=>{assert.equal(DB_NAME,'fg-standalone-test-module-prep');assert.notEqual(DB_NAME,'fg-suite-test-module-prep')}],
@@ -198,13 +198,14 @@ t('revision 7','exactly one immutable display label per canonical item',()=>{
  same(Object.keys(PREP_LABELS),c.ITEMS.map(i=>i.id));
  assert.ok(Object.isFrozen(PREP_LABELS)&&Object.values(PREP_LABELS).every(Object.isFrozen));
 });
-t('revision 7','pinned R6 calculation, storage, backup and import sources are byte-for-byte unchanged',()=>{
+t('revision 7','pinned R6 calculation and import references plus unchanged live storage and backup sources',()=>{
  for(const [name,hash] of Object.entries({
   calculator:'331cb6c985bd6d7391ed1d0956ac7b54fac15bc2a5427e68aade8014411d9d85',
   storage:'9475544ebd750ad6a1fa969fbe3151019c210e700ef3429d0963c85a7e742054',
   backup:'59980cf0a2061427f4a41e90d68160203906921e7d5a95b0ab5b0075137bc045',
   import:'3bed8eaffc1aaad3d2ad2709f2abb312d043260998891fe33778eb5d60744e44'
- }))assert.equal(createHash('sha256').update(readFileSync('public/'+name+'.mjs')).digest('hex'),hash,name);
+ }))assert.equal(createHash('sha256').update(readFileSync(['calculator','import'].includes(name)?'tests/reference/r6-'+name+'.mjs':'public/'+name+'.mjs')).digest('hex'),hash,name);
+ for(const [name,hash] of Object.entries({calculator:'b749d998217395892ff8ff5011a61b59682e4a81ddc18ef38d06bf3d9a336950',import:'8d08ddaf919bdfa5c8376c89c13fa0f4a0b066a08f45414df34626a68e3325b0'}))assert.equal(createHash('sha256').update(readFileSync('public/'+name+'.mjs')).digest('hex'),hash,name);
 });
 t('revision 7','head, case and bag values retain R5 calculations, CSV units and backup state',()=>{
  let s=fresh();s=c.changeCarry(s,start,'lettuce',2);s=c.changeCarry(s,start,'beef',1.25);s=c.setDone(s,start,'cheese',true);
@@ -300,7 +301,7 @@ const reportChecks=[
  ['PDF byte-correct xref and stream length',()=>{for(let r of [dReport(),wReport()]){let p=pdfString(r),at=+p.match(/startxref\n(\d+)/)[1];assert.equal(p.slice(at,at+4),'xref');let entries=p.slice(at).split('\n').slice(3,9);entries.forEach((v,i)=>assert.ok(p.slice(+v.slice(0,10)).startsWith((i+1)+' 0 obj')));let m=p.match(/\/Length (\d+) >>\nstream\n([\s\S]+?)endstream/);assert.equal(m[2].length,+m[1])}}],
  ['PDF WinAnsi accented product and em dash',()=>{assert.ok(pdfString(dReport()).includes('Jalape\\361os'));assert.ok(pdfString(weeklyReport(fresh(),dates[4])).includes('\\227'))}],
  ['theme independent preview and PDF',()=>{let light=c.setTheme(fresh(),'light'),dark=c.setTheme(fresh(),'dark');same(reportPDF(dailyReport(light,start)),reportPDF(dailyReport(dark,start)));same(reportSVG(weeklyReport(light,start)),reportSVG(weeklyReport(dark,start)))}],
- ['report module stamped for offline delivery; unchanged schemas',()=>{execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'report-test'}});let m=JSON.parse(readFileSync('_site/asset-manifest.json'));assert.ok(m.assets.some(a=>a.path==='module.mjs'&&a.sha256===createHash('sha256').update(readFileSync('public/module.mjs')).digest('hex')));same(JSON.parse(readFileSync('_site/version.json')),{version:'1.2.1',revision:1,environment:'TEST',sha:'report-test'});same([descriptor.contract,descriptor.storageSchema,descriptor.backupSchema],[1,1,1])}]
+ ['report module stamped for offline delivery; unchanged schemas',()=>{execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'report-test'}});let m=JSON.parse(readFileSync('_site/asset-manifest.json'));assert.ok(m.assets.some(a=>a.path==='module.mjs'&&a.sha256===createHash('sha256').update(readFileSync('public/module.mjs')).digest('hex')));same(JSON.parse(readFileSync('_site/version.json')),{version:'1.2.2',revision:1,environment:'TEST',sha:'report-test'});same([descriptor.contract,descriptor.storageSchema,descriptor.backupSchema],[1,1,1])}]
 ];
 reportChecks.forEach(([name,check])=>t('print/PDF',name,check));
 
@@ -309,9 +310,9 @@ reportChecks.forEach(([name,check])=>t('print/PDF',name,check));
 import certifiedTestDescriptor from './reference/certified-test/module.mjs';
 t('certified baseline parity','release stamp and visible TEST identity',()=>{
  execFileSync(process.execPath,['scripts/stamp.mjs'],{env:{...process.env,BUILD_SHA:'prep-r1-certification'}});
- same(JSON.parse(readFileSync('_site/version.json')),{version:'1.2.1',revision:1,environment:'TEST',sha:'prep-r1-certification'});
+ same(JSON.parse(readFileSync('_site/version.json')),{version:'1.2.2',revision:1,environment:'TEST',sha:'prep-r1-certification'});
  assert.match(readFileSync('public/index.html','utf8'),/<title>Prep Calculator TEST<\/title>/);
- assert.match(readFileSync('public/index.html','utf8'),/v1\.2\.1 TEST · Revision 1/);
+ assert.match(readFileSync('public/index.html','utf8'),/v1\.2\.2 TEST · Revision 1/);
 });
 t('certified baseline parity','namespace and journal byte-identical to certified TEST and distinct from production and Suite',()=>{
  assert.equal(DB_NAME,'fg-standalone-test-module-prep');assert.notEqual(DB_NAME,'fg-standalone-production-module-prep');assert.notEqual(DB_NAME,'fg-suite-test-module-prep');
@@ -327,8 +328,8 @@ t('certified baseline parity','install identity relative to TEST scope and separ
 t('certified baseline parity','protected TEST deploy allowlist and all exact-count gates',()=>{
  const deploy=readFileSync('.github/workflows/deploy.yml','utf8'),cert=readFileSync('.github/workflows/certify.yml','utf8'),reg=readFileSync('.github/workflows/regression.yml','utf8');
  assert.match(deploy,/github\.repository == 'SwitchStyles\/fg-prep-test' && github\.ref == 'refs\/heads\/main'/);assert.match(deploy,/needs: \[regression\]/);assert.match(deploy,/node scripts\/verify-live\.mjs/);
- assert.match(cert,/pull_request:\s*\n\s*branches: \[main\]/);assert.match(cert,/name: Prep TEST certification/);assert.match(cert,/Require all 921 checks/);assert.doesNotMatch(cert,/pages: write|id-token: write|deploy-pages/);
- assert.match(reg,/# tests 480/);assert.match(reg,/# pass 480/);assert.match(reg,/Browser 147 checks/);assert.match(readFileSync('scripts/check-browser-count.mjs','utf8'),/stats\.expected!==147/);
+ assert.match(cert,/pull_request:\s*\n\s*branches: \[main\]/);assert.match(cert,/name: Prep TEST certification/);assert.match(cert,/Require all 966 checks/);assert.doesNotMatch(cert,/pages: write|id-token: write|deploy-pages/);
+ assert.match(reg,/# tests 513/);assert.match(reg,/# pass 513/);assert.match(reg,/Browser 151 checks/);assert.match(readFileSync('scripts/check-browser-count.mjs','utf8'),/stats\.expected!==151/);
 });
 t('certified baseline parity','certified schema accepts synthetic overlap, history, sales, preferences and completed records',()=>{
  let s=extend(replace(complete(),[dates[1]]));s=c.applySales(s,parseSales(sales()),dates);s=c.setTheme(c.setBuffer(s,2),'dark');s=c.changeCarry(s,dates[2],'beef',1.25);s=c.setDone(s,dates[2],'cheese',true);

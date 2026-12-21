@@ -1,4 +1,4 @@
-export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.2.1',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Revision 1: standardized header artwork, title, version, appearance control and connectivity. Existing morning and afternoon field-trial storage and calculations unchanged; operational mapping not certified.'});
+export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.2.2',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Holiday Import Hotfix Revision 1: bounded missing dates are closed, partial ingredient days rejected, morning and afternoon draft handling and reports updated. Operational mapping not certified.'});
 // Presentation only; canonical calculator units, quantities and exports remain unchanged.
 export const PREP_LABELS=Object.freeze(Object.fromEntries([
  ['bacon','Sheets',''],
@@ -16,7 +16,7 @@ export const PREP_LABELS=Object.freeze(Object.fromEntries([
  ['wraps','Heads','2 heads = 1 pan']
 ].map(([id,unit,reference])=>[id,Object.freeze({unit,reference})])));
 
-import {rowsFor,weekly,weekDates,dateKey} from './calculator.mjs';
+import {rowsFor,weekly,weekDates,dateKey,dayStatus,normalizeForecast,sourceWindow} from './calculator.mjs';
 
 // Reports are presentation-only snapshots: never recalculate or write operational state.
 export const reportNumber=n=>n===null?'—':Number(n.toFixed(4)).toLocaleString('en-US',{maximumFractionDigits:4});
@@ -24,19 +24,19 @@ const displayDate=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZo
 const shortDate=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'numeric',day:'numeric'});
 export function dailyReport(state,date){
  if(!date||dateKey(date)!==date||!state.days[date])throw Error('No forecast imported for this date');
- return {kind:'daily',width:612,height:792,title:'DAILY PREP SHEET',subtitle:displayDate(date),filename:'Daily-Prep-'+date+'.pdf',date,
+ return {kind:'daily',width:612,height:792,title:'DAILY PREP SHEET',subtitle:displayDate(date)+(dayStatus(state.days[date])==='closed'?' · CLOSED':dayStatus(state.days[date])==='unknown'?' · FORECAST NOT IMPORTED':''),filename:'Daily-Prep-'+date+'.pdf',date,
   headers:['Product','On hand','Prep','Unit'],
-  rows:rowsFor(state.days[date]).map(r=>[r.name,reportNumber(r.onHand??0),reportNumber(r.prep),PREP_LABELS[r.id].unit]),
-  notes:['Blank on hand is treated as zero.','Prepared by: ____________________________________']};
+  rows:rowsFor(state.days[date]).map(r=>[r.name,dayStatus(state.days[date])==='open'?reportNumber(r.onHand??0):'—',reportNumber(r.prep),PREP_LABELS[r.id].unit]),
+  notes:[dayStatus(state.days[date])==='closed'?'CLOSED — no prep required.':dayStatus(state.days[date])==='unknown'?'Forecast not imported — no prep instruction.':'Blank on hand is treated as zero.','Prepared by: ____________________________________']};
 }
 export function weeklyReport(state,start){
  if(!start||dateKey(start)!==start)throw Error('Select a seven-day period');
- const dates=weekDates(start),missing=dates.filter(d=>!state.days[d]);
+ const dates=weekDates(start),missing=dates.filter(d=>dayStatus(state.days[d])==='unknown');
  if(missing.length===7)throw Error('No forecast imported for this period');
  return {kind:'weekly',width:792,height:612,title:'7-DAY PREP PLAN',subtitle:displayDate(start)+' – '+displayDate(dates[6]),filename:'Weekly-Prep-'+start+'-to-'+dates[6]+'.pdf',dates,missing,
-  headers:['Product / Unit',...dates.map(shortDate),'Total'],
+  headers:['Product / Unit',...dates.map(d=>shortDate(d)+(dayStatus(state.days[d])==='closed'?' CLOSED':'')),'Total'],
   rows:weekly(state,'build',start).map(r=>[r.name+' · '+PREP_LABELS[r.id].unit,...r.values.map(reportNumber),reportNumber(r.total??r.values.reduce((sum,v)=>sum+(v??0),0))+(r.total===null?'*':'')]),
-  notes:['Weekly build-to quantities · Prep Calculator',...(missing.length?['— = forecast not imported. * Partial total of available dates only.']:[])]};
+  notes:['Weekly build-to quantities · Prep Calculator'+(dates.some(d=>dayStatus(state.days[d])==='closed')?' · CLOSED = no prep':'') ,...(missing.length?['— = forecast not imported. * Partial total of available dates only.']:[])]};
 }
 
 const RED='#a91c2d',INK='#181818',LINE='#b5b5b5',WHITE='#ffffff',PALE='#f6f6f6';
@@ -191,8 +191,9 @@ export function parsePreProductionRows(rows,source,digest){
   if(!['Morning','Lunch','total'].includes(action)||kind==='split'&&action==='total')afFail('Unknown production action');
   const day=days[d]??(days[d]={}),part=day[action]??(day[action]={});if(Object.hasOwn(part,id))afFail('Duplicate product/date/action');part[id]=q;
  }
- const dates=Object.keys(days).sort();if(dates.length!==7||dates.some((d,i)=>d!==nextDate(dates[0],i)))afFail('Expected seven consecutive source dates');
+ const dates=Object.keys(days).sort(),{closed}=sourceWindow(dates);
  for(const d of dates){const keys=kind==='split'?['Morning','Lunch']:['total'];if(!afExact(days[d],keys)||keys.some(k=>!valuesValid(days[d][k])))afFail('Missing product or action for '+d);}
+ for(const d of closed)days[d]={...(kind==='split'?{Morning:zeroValues(),Lunch:zeroValues()}:{total:zeroValues()}),closed:true};
  return {store,stamp,kind,digest,source,days};
 }
 const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -262,11 +263,17 @@ export async function parsePreProductionFile(name,input){
  return parsePreProductionRows(rows,name,digest);
 }
 export function legacyFromPreProduction(r){
- return {store:r.store,source:r.stamp,start:Object.keys(r.days).sort()[0],days:Object.fromEntries(Object.entries(r.days).map(([d,q])=>[d,Object.fromEntries(Object.entries(r.kind==='split'?totalSplit(q):q.total).map(([id,v])=>[id,Number(v)]))]))};
+ return normalizeForecast({store:r.store,source:r.stamp,days:Object.fromEntries(Object.entries(r.days).filter(([,q])=>!q.closed).map(([d,q])=>[d,Object.fromEntries(Object.entries(r.kind==='split'?totalSplit(q):q.total).map(([id,v])=>[id,Number(v)]))]))});
 }
 const AP_KEYS=['schema','store','dates','carry','schedule','snapshots','audit','beefBuffer','potatoBuffer','selected','period'];
 export const initialAfternoon=()=>({schema:1,store:null,dates:{},carry:{},schedule:{},snapshots:[],audit:[],beefBuffer:1,potatoBuffer:1,selected:null,period:null});
-function entryValid(r,k){return afExact(r,['stamp','digest','source','values'])&&afStamp(r.stamp)&&/^[0-9a-f]{64}$/.test(r.digest)&&cleanText(r.source,200)&&(k==='split'?afExact(r.values,['Morning','Lunch'])&&valuesValid(r.values.Morning)&&valuesValid(r.values.Lunch):valuesValid(r.values.total)&&afExact(r.values,['total']))}
+function entryValid(r,k){
+ if(!afExact(r,['stamp','digest','source','values'])||!afStamp(r.stamp)||!(/^[0-9a-f]{64}$/).test(r.digest)||!cleanText(r.source,200)||!plain(r.values))return false;
+ const v=r.values,keys=k==='split'?['Morning','Lunch']:['total'],closed=Object.hasOwn(v,'closed');
+ return afExact(v,closed?[...keys,'closed']:keys)&&keys.every(key=>valuesValid(v[key]))&&(!closed||v.closed===true&&keys.every(key=>ids.every(id=>v[key][id]==='0')));
+}
+const validSourceDates=days=>{if(!plain(days))return false;const d=Object.keys(days).sort();return d.length>0&&d.length<=7&&d.every((x,i)=>afDate(x)&&x===nextDate(d[0],i))&&!days[d[0]]?.closed&&!days[d.at(-1)]?.closed;};
+
 const afItems=ITEMS.filter(i=>i.id!=='potatoPM');
 const afEditable=afItems.filter(i=>!i.fixed).map(i=>i.id);
 export function validateAfternoon(s){
@@ -276,19 +283,19 @@ export function validateAfternoon(s){
  }
  for(const [d,values] of Object.entries(s.carry))if(!afDate(d)||!plain(values)||Object.entries(values).some(([id,v])=>!afEditable.includes(id)||v!==null&&!num(v)))afFail('Invalid draft carryover');
  for(const [d,sc] of Object.entries(s.schedule))if(!afDate(d)||!afExact(sc,['kind','note'])||!['closed','early-before4','shortened'].includes(sc.kind)||!cleanText(sc.note,200)||!sc.note.trim())afFail('Invalid verified schedule override');
- for(const a of s.audit){if(!afExact(a,['at','reports','changes'])||!cleanText(a.at,60)||!Array.isArray(a.reports)||!Array.isArray(a.changes)||a.reports.length>20||a.changes.length>140)afFail('Invalid import audit');for(const r of a.reports){if(!afExact(r,['store','stamp','kind','source','digest','days'])||r.store!==s.store||!['split','summary'].includes(r.kind)||!plain(r.days)||Object.keys(r.days).length!==7||Object.entries(r.days).some(([d,values])=>!afDate(d)||!entryValid({stamp:r.stamp,digest:r.digest,source:r.source,values},r.kind)))afFail('Invalid archived report')}for(const c of a.changes)if(!afExact(c,['date','kind','before','after'])||!afDate(c.date)||!['split','summary'].includes(c.kind)||c.before!==null&&!entryValid(c.before,c.kind)||!entryValid(c.after,c.kind))afFail('Invalid import change')}
+ for(const a of s.audit){if(!afExact(a,['at','reports','changes'])||!cleanText(a.at,60)||!Array.isArray(a.reports)||!Array.isArray(a.changes)||a.reports.length>20||a.changes.length>140)afFail('Invalid import audit');for(const r of a.reports){if(!afExact(r,['store','stamp','kind','source','digest','days'])||r.store!==s.store||!['split','summary'].includes(r.kind)||!validSourceDates(r.days)||Object.entries(r.days).some(([d,values])=>!afDate(d)||!entryValid({stamp:r.stamp,digest:r.digest,source:r.source,values},r.kind)))afFail('Invalid archived report')}for(const c of a.changes)if(!afExact(c,['date','kind','before','after'])||!afDate(c.date)||!['split','summary'].includes(c.kind)||c.before!==null&&!entryValid(c.before,c.kind)||!entryValid(c.after,c.kind))afFail('Invalid import change')}
  for(const x of s.snapshots)if(!afExact(x,['date','at','report'])||!afDate(x.date)||!cleanText(x.at,60)||!plain(x.report)||x.report.kind!=='daily'||x.report.date!==x.date||x.report.title!=='TEST DRAFT - AFTERNOON PREP'||!Array.isArray(x.report.rows)||x.report.rows.length!==afItems.length||x.report.rows.some(r=>!Array.isArray(r)||r.length!==4||r.some(v=>typeof v!=='string'||v.length>150))||!Array.isArray(x.report.notes)||!Array.isArray(x.report.headers)||x.report.width!==612||x.report.height!==792||x.report.filename!=='TEST-DRAFT-Afternoon-Prep-'+x.date+'.pdf')afFail('Invalid historical draft');
  if(Object.keys(s.dates).length&&s.store===null||s.store===null&&s.audit.length)afFail('Missing store identity');
  if(JSON.stringify(s).length>9e6)afFail('Afternoon draft storage exceeds backup size; export existing backup before continuing');
  return afClone(s);
 }
-const entrySame=(a,b,k)=>k==='split'?sameValues(a.values.Morning,b.values.Morning)&&sameValues(a.values.Lunch,b.values.Lunch):sameValues(a.values.total,b.values.total);
+const entrySame=(a,b,k)=>!!a.values.closed===!!b.values.closed&&(k==='split'?sameValues(a.values.Morning,b.values.Morning)&&sameValues(a.values.Lunch,b.values.Lunch):sameValues(a.values.total,b.values.total));
 export function reviewAfternoonImport(state,reports,at=new Date().toISOString()){
  const s=validateAfternoon(state),counts={added:0,identical:0,revised:0,older:0,conflicts:0},changes=[],issues=[];
  if(!Array.isArray(reports)||!reports.length||reports.length>20)afFail('Select 1 to 20 reports');
  const ordered=[...reports].sort((a,b)=>a.stamp.localeCompare(b.stamp)||a.digest.localeCompare(b.digest));
  for(const r of ordered){
-  if(!afExact(r,['store','stamp','kind','source','digest','days'])||!cleanText(r.store,200)||!['split','summary'].includes(r.kind)||!plain(r.days)||Object.keys(r.days).length!==7)afFail('Invalid import report');
+  if(!afExact(r,['store','stamp','kind','source','digest','days'])||!cleanText(r.store,200)||!['split','summary'].includes(r.kind)||!validSourceDates(r.days))afFail('Invalid import report');
   if(s.store!==null&&s.store!==r.store)afFail('Report store does not match afternoon drafts');
   s.store=r.store;
   const dates=Object.keys(r.days).sort();if(dates.some((d,i)=>!afDate(d)||d!==nextDate(dates[0],i)))afFail('Invalid import dates');
@@ -296,6 +303,8 @@ export function reviewAfternoonImport(state,reports,at=new Date().toISOString())
    const values=r.days[d],entry={stamp:r.stamp,digest:r.digest,source:r.source,values};if(!entryValid(entry,r.kind))afFail('Invalid import record');
    const day=s.dates[d]??(s.dates[d]={}),old=day[r.kind],same=old&&entrySame(old,entry,r.kind);
    if(old&&r.stamp<old.stamp){counts.older++;continue}
+   if(values.closed&&Object.values(day).some(e=>!e.values.closed)){counts.conflicts++;issues.push(d+': inferred closure conflicts with saved operating forecast');continue}
+   if(!values.closed&&Object.values(day).some(e=>e.values.closed&&e.stamp>=r.stamp)){counts.conflicts++;issues.push(d+': operating forecast conflicts with equal/newer inferred closure');continue}
    if(old&&r.stamp===old.stamp&&!same){counts.conflicts++;issues.push(d+' '+r.kind+': conflicting values at equal generation timestamp');continue}
    if(old&&same){counts.identical++;if(r.stamp<=old.stamp)continue}
    else if(old)counts.revised++;else counts.added++;
@@ -309,37 +318,38 @@ export function reviewAfternoonImport(state,reports,at=new Date().toISOString())
 }
 export function setAfternoonDate(s,d,period=d){s=validateAfternoon(s);if(!afDate(d)||!afDate(period)||!weekDates(period).includes(d))afFail('Invalid draft date selection');s.selected=d;s.period=period;return validateAfternoon(s)}
 export function setAfternoonBuffer(s,beef,potatoB){s=validateAfternoon(s);s.beefBuffer=beef;s.potatoBuffer=potatoB;return validateAfternoon(s)}
-export function setAfternoonCarry(s,d,id,v){s=validateAfternoon(s);if(!afEditable.includes(id)||!afDate(d)||v!==null&&!num(v))afFail('Invalid draft carryover');(s.carry[d]??={})[id]=v;return validateAfternoon(s)}
+export function setAfternoonCarry(s,d,id,v){s=validateAfternoon(s);if(inferredAfClosed(s,d)||!afEditable.includes(id)||!afDate(d)||v!==null&&!num(v))afFail('Invalid draft carryover');(s.carry[d]??={})[id]=v;return validateAfternoon(s)}
 export function setAfternoonSchedule(s,d,kind,note=''){s=validateAfternoon(s);if(!afDate(d))afFail('Invalid date');if(kind==='normal')delete s.schedule[d];else s.schedule[d]={kind,note:note.trim()};return validateAfternoon(s)}
-const discrepancy=day=>!!(day?.summary&&day?.split&&day.summary.stamp>=day.split.stamp&&!sameValues(day.summary.values.total,totalSplit(day.split.values)));
+export function inferredAfClosed(s,d){const entries=Object.values(s.dates[d]??{});return entries.length>0&&entries.every(e=>e.values.closed);}
+const discrepancy=day=>!!(day?.summary&&day?.split&&!day.summary.values.closed&&!day.split.values.closed&&day.summary.stamp>=day.split.stamp&&!sameValues(day.summary.values.total,totalSplit(day.split.values)));
 function periodPart(s,d,action){
- const day=s.dates[d],sc=s.schedule[d]?.kind,closed=sc==='closed'||sc==='early-before4'&&action===AFTERNOON_MAPPING.dinner;
- const source=day?.split?.values[action];
+ const day=s.dates[d],sc=s.schedule[d]?.kind,closed=inferredAfClosed(s,d)||sc==='closed'||sc==='early-before4'&&action===AFTERNOON_MAPPING.dinner;
+ const source=day?.split?.values.closed?null:day?.split?.values[action];
  if(discrepancy(day))return {values:null,reason:'Summary and split disagree for '+d};
  if(closed){if(source&&ids.some(id=>source[id]!=='0')||!source&&day?.summary&&ids.some(id=>day.summary.values.total[id]!=='0'))return {values:null,reason:'Closure conflicts with source for '+d};return {values:zeroValues(),reason:'Verified closed period'};}
  if(!source)return {values:null,reason:'Missing '+action+' action for '+d};
  return {values:source,reason:''};
 }
 function baconPart(s,d){
- const day=s.dates[d],closed=s.schedule[d]?.kind==='closed';
+ const day=s.dates[d],closed=inferredAfClosed(s,d)||s.schedule[d]?.kind==='closed';
  if(discrepancy(day))return {value:null,reason:'Same-date summary and split disagree'};
- const total=day?.split&&(!day.summary||day.split.stamp>=day.summary.stamp)?totalSplit(day.split.values):day?.summary?.values.total;
+ const split=day?.split?.values.closed?null:day?.split,summary=day?.summary?.values.closed?null:day?.summary;const total=split&&(!summary||split.stamp>=summary.stamp)?totalSplit(split.values):summary?.values.total;
  if(closed)return total&&total[aid]!=='0'?{value:null,reason:'Closure conflicts with bacon forecast'}:{value:'0',reason:'Verified closed date'};
  return total?{value:total[aid],reason:''}:{value:null,reason:'Missing same-date bacon forecast'};
 }
 export function afternoonDemand(state,d){
  const s=validateAfternoon(state);if(!afDate(d))afFail('Invalid draft date');
- const tomorrow=nextDate(d),a=periodPart(s,d,AFTERNOON_MAPPING.dinner),b=periodPart(s,tomorrow,AFTERNOON_MAPPING.opening),bacon=baconPart(s,d),shiftClosed=['closed','early-before4'].includes(s.schedule[d]?.kind);
+ const tomorrow=nextDate(d),a=periodPart(s,d,AFTERNOON_MAPPING.dinner),b=periodPart(s,tomorrow,AFTERNOON_MAPPING.opening),bacon=baconPart(s,d),shiftClosed=inferredAfClosed(s,d)||['closed','early-before4'].includes(s.schedule[d]?.kind);
  const ready=!!(a.values&&b.values)&&!shiftClosed;
  const quantities=Object.fromEntries(ids.map(id=>[id,id===aid?bacon.value:ready?addSource(a.values[id],b.values[id]):null]));
- const noBusiness=false; // A confirmed missing 4 PM shift is unavailable, not a new prep instruction.
+ const noBusiness=inferredAfClosed(s,d); // No invented shift or cross-closure bridge.
  return {date:d,tomorrow,quantities,ready,baconReady:bacon.value!==null,shiftClosed,noBusiness,issues:[a.reason,b.reason,bacon.reason,shiftClosed?'No afternoon shift scheduled; manager must plan approved alternate coverage.':''].filter(Boolean),parts:{dinner:a.values,opening:b.values}};
 }
 export function afternoonRows(s,d){
  const demand=afternoonDemand(s,d),q=demand.quantities;
  return afItems.map(i=>{
   const raw=q[i.product],onHand=i.fixed?0:s.carry[d]?.[i.id]??null;
-  const build=raw===null?null:i.id==='potatoAM'?Number(raw)/50+s.potatoBuffer:i.formula(Number(raw),s.beefBuffer);
+  const build=demand.noBusiness?0:raw===null?null:i.id==='potatoAM'?Number(raw)/50+s.potatoBuffer:i.formula(Number(raw),s.beefBuffer);
   return {id:i.id,name:i.id==='bacon'?'Bacon - morning':i.id==='potatoAM'?'Potatoes':i.name,unit:PREP_LABELS[i.id].unit,raw,build,onHand,prep:build===null?null:ceil(Math.max(0,build-(onHand??0))),fixed:i.fixed};
  });
 }
@@ -353,10 +363,10 @@ export function afternoonReport(s,d,kind='daily'){
  const data=daily?afternoonRows(s,d):afternoonWeek(s,d,'build');
  if(!data.some(r=>daily?r.prep!==null:r.values.some(v=>v!==null)))afFail('No draft forecast available');
  const warning=s.store===AFTERNOON_SYNTHETIC_STORE?'UNCERTIFIED TEST ONLY - SYNTHETIC DATA - NOT FOR OPERATIONAL PREP':'UNCERTIFIED TEST ONLY - NOT FOR OPERATIONAL PREP';
- return daily?{kind:'daily',width:612,height:792,date:d,title:'TEST DRAFT - AFTERNOON PREP',subtitle:displayDate(d)+' 4 PM to '+displayDate(nextDate(d))+' 4 PM',filename:'TEST-DRAFT-Afternoon-Prep-'+d+'.pdf',headers:['Product','On hand','Draft prep','Unit'],rows:data.map(r=>[r.name,reportNumber(r.onHand??0),reportNumber(r.prep),r.unit]),notes:[warning,'Bacon: morning of '+d+'; dash = unavailable.']}:
- {kind:'weekly',width:792,height:612,dates,title:'TEST DRAFT - 7-DAY AFTERNOON PLAN',subtitle:displayDate(d)+' – '+displayDate(dates[6])+' · 4 PM prep dates',filename:'TEST-DRAFT-Afternoon-Prep-'+d+'-to-'+dates[6]+'.pdf',headers:['Product / Unit',...dates.map(shortDate),'Total'],rows:data.map(r=>[r.name+' · '+r.unit,...r.values.map(reportNumber),reportNumber(r.total??r.values.reduce((a,b)=>a+(b??0),0))+(r.total===null?'*':'')]),notes:[warning,'Bacon: same-date morning. — = unavailable; * partial total only.']};
+ return daily?{kind:'daily',width:612,height:792,date:d,title:'TEST DRAFT - AFTERNOON PREP',subtitle:inferredAfClosed(s,d)?displayDate(d)+' · CLOSED':displayDate(d)+' 4 PM to '+displayDate(nextDate(d))+' 4 PM',filename:'TEST-DRAFT-Afternoon-Prep-'+d+'.pdf',headers:['Product','On hand','Draft prep','Unit'],rows:data.map(r=>[r.name,inferredAfClosed(s,d)?'—':reportNumber(r.onHand??0),reportNumber(r.prep),r.unit]),notes:[warning,inferredAfClosed(s,d)?'CLOSED — no prep required.':'Bacon: morning of '+d+'; dash = unavailable.']}:
+ {kind:'weekly',width:792,height:612,dates,title:'TEST DRAFT - 7-DAY AFTERNOON PLAN',subtitle:displayDate(d)+' – '+displayDate(dates[6])+' · 4 PM prep dates',filename:'TEST-DRAFT-Afternoon-Prep-'+d+'-to-'+dates[6]+'.pdf',headers:['Product / Unit',...dates.map(x=>shortDate(x)+(inferredAfClosed(s,x)?' CLOSED':'')),'Total'],rows:data.map(r=>[r.name+' · '+r.unit,...r.values.map(reportNumber),reportNumber(r.total??r.values.reduce((a,b)=>a+(b??0),0))+(r.total===null?'*':'')]),notes:[warning,'Bacon: same-date morning. — = unavailable; * partial total only.']};
 }
-export function saveAfternoonSnapshot(s,d,at=new Date().toISOString()){s=validateAfternoon(s);s.snapshots.push({date:d,at,report:afternoonReport(s,d)});return validateAfternoon(s)}
+export function saveAfternoonSnapshot(s,d,at=new Date().toISOString()){s=validateAfternoon(s);if(inferredAfClosed(s,d))afFail('Closed date has no prep snapshot');s.snapshots.push({date:d,at,report:afternoonReport(s,d)});return validateAfternoon(s)}
 export const afternoonBackup=s=>({format:'fg-prep-afternoon-draft',schema:1,data:validateAfternoon(s)});
 export function restoreAfternoonBackup(v){if(!afExact(v,['format','schema','data'])||v.format!=='fg-prep-afternoon-draft'||v.schema!==1)afFail('Incompatible afternoon draft backup');return validateAfternoon(v.data)}
 export const AFTERNOON_DB='fg-standalone-test-module-prep-afternoon';

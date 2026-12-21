@@ -9,6 +9,8 @@ function build(sha,rollback=false){
   fs.cpSync('public',path.join(temp,'public'),{recursive:true});
   const certified=rollback==='certified';
   const files=certified?['app.mjs','index.html','module.mjs','style.css','manifest.webmanifest','storage.mjs','sw.js']:['app.mjs','calculator.mjs','index.html','style.css','module.mjs'];
+  fs.copyFileSync('tests/reference/r6-import.mjs',path.join(temp,'public/import.mjs'));
+  fs.copyFileSync('tests/reference/r6-calculator.mjs',path.join(temp,'public/calculator.mjs'));
   for(const f of files)fs.copyFileSync(certified?'tests/reference/certified-test/'+f:'tests/reference/revision5-'+f,path.join(temp,'public',f));
   execFileSync(process.execPath,[path.resolve(certified?'tests/reference/certified-test/stamp.mjs':'tests/reference/revision5-stamp.mjs')],{cwd:temp,env:{...process.env,BUILD_SHA:sha}});
   fs.rmSync(root,{recursive:true,force:true});fs.cpSync(path.join(temp,'_site'),root,{recursive:true});
