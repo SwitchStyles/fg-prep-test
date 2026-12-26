@@ -1,4 +1,4 @@
-export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.3.0',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Calendar Week View Revision 1: Monday through Sunday or rolling weeks, remembered preference, matching weekly print PDF and CSV. Holiday hotfix preserved. Operational mapping not certified.'});
+export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.3.1',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Backup Identity Hotfix Revision 1: environment-specific backup and recovery filenames; unchanged backup schemas, data isolation, Calendar/Rolling, print/PDF and holiday handling. Operational mapping not certified.'});
 // Presentation-only calendar helpers: never register arbitrary windows as reports.
 export function mondayOfWeek(d){
  const key=dateKey(d),weekday=new Date(key+'T00:00:00Z').getUTCDay();
@@ -451,4 +451,11 @@ export function afternoonDemoCSV(offset=0){
  const rows=[[AFTERNOON_SYNTHETIC_STORE,'7-Day Pre-Production Summary','2030-01-01T12:00:00'],['Action Date','Action Daypart','Product Number','Product Name','Quantity','Inv. Unit','Special Instruction','Time (Hours)']];
  for(let i=offset;i<offset+7;i++)for(const [a,factor] of [['Morning',2],['Lunch',3]])for(let j=0;j<PRODUCTS.length;j++){const p=PRODUCTS[j];rows.push([nextDate('2030-01-07',i),a,p.id,p.name,((i+1)*(j+1)*factor/10).toFixed(2),p.unit,'7-Day Report','0.50'])}
  return rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n';
+}
+
+// Presentation names only. Never infer the environment from imported file names or runtime metadata.
+export function backupFilenames(environment){
+ if(environment!=='TEST'&&environment!=='PRODUCTION')throw Error('Invalid Prep backup environment');
+ const test=environment==='TEST',prefix=test?'prep-test':'prep';
+ return Object.freeze({morning:prefix+'-backup.json',beforeDelete:prefix+'-before-delete.json',beforeClear:prefix+'-before-clear.json',afternoon:test?'prep-afternoon-TEST-draft.json':'prep-afternoon-field-trial.json',synthetic:'prep-afternoon-SYNTHETIC-draft.json'});
 }
