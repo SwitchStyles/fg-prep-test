@@ -1,4 +1,4 @@
-import descriptor,{PREP_LABELS,dailyReport,weeklyReport,reportSVG,reportPDF,AFTERNOON_MAPPING,openAfternoonStorage,parsePreProductionFile,legacyFromPreProduction,reviewAfternoonWorkspaceImport,assertAfternoonWorkspaceStore,afternoonDemand,afternoonRows,afternoonWeek,afternoonReport,setAfternoonDate,setAfternoonBuffer,setAfternoonCarry,setAfternoonSchedule,saveAfternoonSnapshot,afternoonWorkspaceBackup,restoreAfternoonWorkspaceBackup,afternoonDemoCSV,afternoonBusinessDate,inferredAfClosed} from './module.mjs';
+import descriptor,{PREP_LABELS,mondayOfWeek,resolveWeekPreference,dailyReport,weeklyReport,reportSVG,reportPDF,AFTERNOON_MAPPING,openAfternoonStorage,parsePreProductionFile,legacyFromPreProduction,reviewAfternoonWorkspaceImport,assertAfternoonWorkspaceStore,afternoonDemand,afternoonRows,afternoonWeek,afternoonReport,setAfternoonDate,setAfternoonBuffer,setAfternoonCarry,setAfternoonSchedule,saveAfternoonSnapshot,afternoonWorkspaceBackup,restoreAfternoonWorkspaceBackup,afternoonDemoCSV,afternoonBusinessDate,inferredAfClosed} from './module.mjs';
 import {PRODUCTS,ITEMS,weekDates,nextDate,localToday,forecastSelection,selectReport,deleteReportPlan,deleteReport,clearPrepData,rowsFor,selectDay,changeCarry,setDone,finishDay,reopenDay,setBuffer,setTheme,applyForecast,applySales,weekly,exportWeek,dayStatus,operating,reportStatus,forecastSame} from './calculator.mjs';
 import {parseForecast,parseSales} from './import.mjs';
 import {parseBackup,encodeBackup} from './backup.mjs';
@@ -10,7 +10,7 @@ const fmt=n=>n===null?'—':Number(n.toFixed(4)).toLocaleString('en-US',{maximum
 const money=n=>n===undefined?'Not imported':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const numInput=v=>v===''?null:Number(v);
-let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.2.2',sha:'development',revision:1},onlineReady=false;
+let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.3.0',sha:'development',revision:1},onlineReady=false;
 function tell(message,error=false){status.textContent=message;status.classList.toggle('error',error)}
 const appearanceQuery=matchMedia('(prefers-color-scheme: dark)');
 const systemAppearance=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -26,6 +26,55 @@ function network(){const el=$('network');el.textContent=navigator.onLine?'Online
 function disabled(){return busy||failed?' disabled':''}
 function nav(){document.querySelectorAll('nav button').forEach(b=>{b.setAttribute('aria-current',b.dataset.view===view?'page':'false');b.disabled=busy||failed});$('themeToggle').disabled=busy||failed}
 let rollingStart=null,manageStart=null,followingToday=false,calendarDay=localToday();
+// Calendar selections are display state only. Saved report windows and backup
+// schemas retain their original invariants. The preference is shared across
+// Morning and Afternoon, while the calendar anchors are independent.
+const WEEK_PREF='fg-prep-test-week-view';
+let weekPreference='calendar',calendarAnchors={morning:null,store:null,demo:null},lastCalendarToday=null;
+const calendarContext=()=>prepMode==='morning'?'morning':afWorkspace;
+const calendarToday=()=>prepMode==='morning'?localToday():afternoonBusinessDate();
+const isCalendarWeek=()=>view==='weekly'&&weekPreference==='calendar';
+const calendarStart=()=>calendarAnchors[calendarContext()]??mondayOfWeek(calendarToday());
+const weeklyStart=()=>isCalendarWeek()?calendarStart():prepMode==='afternoon'?afStart():periodStart();
+function rememberWeekPreference(value){
+ weekPreference=value;
+ try{localStorage.setItem(WEEK_PREF,value)}catch{}
+}
+function weekToggle(){
+ return '<div class="controls week-view-toggle" role="group" aria-label="Week date range">'+
+ ['calendar','rolling'].map(v=>'<button id="week-range-'+v+'" type="button" aria-pressed="'+(weekPreference===v)+'"'+disabled()+'>'+ (v==='calendar'?'Calendar Week':'Rolling Week')+'</button>').join('')+'</div>';
+}
+function changeWeekPreference(value){
+ if(weekPreference===value||view!=='weekly')return;
+ if(value==='calendar'){
+  const date=prepMode==='morning'?currentDate()??periodStart():afDate();
+  if(date)calendarAnchors[calendarContext()]=mondayOfWeek(date);
+ }
+ rememberWeekPreference(value);render();
+}
+function calendarPicker(){
+ const start=calendarStart(),dates=weekDates(start),today=calendarToday(),isAf=prepMode==='afternoon';
+ const selected=isAf?afDate():state.activeDate;
+ const statuses=dates.map(d=>isAf?(inferredAfClosed(afState,d)?'closed':afternoonDemand(afState,d).ready?'open':'unknown'):dayStatus(state.days[d]));
+ return '<div class="controls rolling-controls"><button id="calendar-prev"'+disabled()+'>‹ Earlier</button><button id="calendar-today"'+disabled()+'>Today</button><button id="calendar-next"'+disabled()+'>Later ›</button></div>'+
+ '<p class="period-label" id="calendar-range">Monday – Sunday · '+dateRange(start)+' ('+start+' – '+dates[6]+')</p>'+
+ '<label class="calendar-jump" for="calendar-date">Go to week <input id="calendar-date" type="date" min="2000-01-03" max="2100-12-20" value="'+start+'"'+disabled()+'></label>'+
+ '<p id="calendar-coverage" class="muted">'+statuses.filter(x=>x!=='unknown').length+' of 7 '+(isAf?'complete or closed prep dates':'forecast dates covered')+' · — = unavailable</p>'+
+ '<div class="day-select" aria-label="Calendar days">'+dates.map((d,i)=>'<button data-calendar-date="'+d+'" aria-pressed="'+(d===selected)+'"'+(d===today?' aria-current="date"':'')+(statuses[i]==='unknown'&&!isAf&&!state.days[d]?' disabled':disabled())+'>'+dateLabel(d).split(',')[0]+'<br>'+d.slice(5)+(statuses[i]==='closed'?'<br><span class="closed-label">CLOSED</span>':statuses[i]==='unknown'?' —':' ✓')+'</button>').join('')+'</div>';
+}
+function setCalendarAnchor(value){
+ const start=value===null?null:mondayOfWeek(value);
+ if(start!==null&&(start<'2000-01-03'||start>'2100-12-20'))throw Error('Calendar week outside supported dates');
+ calendarAnchors[calendarContext()]=start;render();
+}
+function selectCalendarDate(date){
+ if(!weekDates(calendarStart()).includes(date))return;
+ if(prepMode==='afternoon')return persistAf(setAfternoonDate(afState,date,weekDates(afStart()).includes(date)?afStart():date),'Draft date saved');
+ if(!state.days[date])return;
+ const next=selectDay(state,date);
+ if(!periodStart()||!weekDates(periodStart()).includes(date)){rollingStart=next.activeWeek;followingToday=false}
+ return persist(next,'Date saved');
+}
 const periodStart=()=>rollingStart??state.activeWeek;
 const currentDate=()=>periodStart()&&state.activeDate&&weekDates(periodStart()).includes(state.activeDate)?state.activeDate:null;
 function focusPeriod(s,start,prefer=start,explicit=false){
@@ -62,9 +111,9 @@ function daily(){
 
 }
 function week(){
- if(!state.activeWeek)return '<section><h2>Weekly prep</h2><p>No forecast imported.</p><button data-go="import">Import forecast</button></section>';
- const dates=weekDates(periodStart());
- return '<section><h2>Weekly '+(weekMode==='build'?'build-to':'prep')+'</h2>'+dayPicker()+'<div class="controls" aria-label="Weekly view"><button id="week-build" aria-pressed="'+(weekMode==='build')+'">Build to</button><button id="week-prep" aria-pressed="'+(weekMode==='prep')+'">Prep required</button></div><p>'+(weekMode==='build'?'Forecasted build-to amounts before carryover. Print / PDF always uses the weekly build-to quantities.':'Prep totals assume zero for blank on-hand amounts. Missing forecasts are not zero.')+'</p><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+dateLabel(d).split(',')[0]+'<br>'+d.slice(5)+(dayStatus(state.days[d])==='closed'?'<br><span class="closed-label">CLOSED</span>':'')+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+weekly(state,weekMode,periodStart()).map(r=>'<tr><th>'+r.name+' <small>'+r.unit+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'<tr><th>Sales (display)</th>'+dates.map(d=>'<td>'+money(state.sales[d])+'</td>').join('')+'<td>'+(dates.every(d=>state.sales[d]!==undefined)?money(dates.reduce((n,d)=>n+state.sales[d],0)):'—')+'</td></tr></tbody></table></div><div class="actions"><button id="print"'+(!dates.some(d=>dayStatus(state.days[d])!=='unknown')||busy||failed?' disabled':'')+'>Print / PDF</button><button id="csv">Export weekly CSV</button></div></section>';
+ if(!state.activeWeek&&!isCalendarWeek())return '<section><h2>Weekly prep</h2>'+weekToggle()+'<p>No forecast imported.</p><button data-go="import">Import forecast</button></section>';
+ const start=weeklyStart(),dates=weekDates(start);
+ return '<section><h2>Weekly '+(weekMode==='build'?'build-to':'prep')+'</h2>'+weekToggle()+(isCalendarWeek()?calendarPicker():dayPicker())+'<div class="controls" aria-label="Weekly view"><button id="week-build" aria-pressed="'+(weekMode==='build')+'">Build to</button><button id="week-prep" aria-pressed="'+(weekMode==='prep')+'">Prep required</button></div><p>'+(weekMode==='build'?'Forecasted build-to amounts before carryover. Print / PDF always uses the weekly build-to quantities.':'Prep totals assume zero for blank on-hand amounts. Missing forecasts are not zero.')+'</p><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+dateLabel(d).split(',')[0]+'<br>'+d.slice(5)+(dayStatus(state.days[d])==='closed'?'<br><span class="closed-label">CLOSED</span>':'')+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+weekly(state,weekMode,start).map(r=>'<tr><th>'+r.name+' <small>'+r.unit+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'<tr><th>Sales (display)</th>'+dates.map(d=>'<td>'+money(state.sales[d])+'</td>').join('')+'<td>'+(dates.every(d=>state.sales[d]!==undefined)?money(dates.reduce((n,d)=>n+state.sales[d],0)):'—')+'</td></tr></tbody></table></div><div class="actions"><button id="print"'+(!dates.some(d=>dayStatus(state.days[d])!=='unknown')||busy||failed?' disabled':'')+'>Print / PDF</button><button id="csv"'+(busy||failed?' disabled':'')+'>Export weekly CSV</button></div></section>';
 }
 function importManagement(){
  const start=state.weeks.includes(manageStart)?manageStart:state.activeWeek??state.weeks.at(-1);
@@ -100,11 +149,11 @@ async function prepareReport(kind,trigger){
  try{
   // Blur commits any current field; input events already queue valid saves.
   document.activeElement?.blur();
-  const isAf=prepMode==='afternoon',date=isAf?afState.selected:currentDate(),start=isAf?afState.period:periodStart();
+  const isAf=prepMode==='afternoon',date=isAf?afDate():currentDate(),start=weeklyStart(),mode=weekPreference;
   trigger.disabled=true;
   await store.flush();
-  if(failed||busy||view!==(kind==='daily'?'daily':'weekly')||
-    (kind==='daily'?date!==(isAf?afState.selected:currentDate()):start!==(isAf?afState.period:periodStart())))throw Error('Selection changed. Try Print / PDF again.');
+  if(failed||busy||mode!==weekPreference||isAf!==(prepMode==='afternoon')||view!==(kind==='daily'?'daily':'weekly')||
+    (kind==='daily'?date!==(isAf?afDate():currentDate()):start!==weeklyStart()))throw Error('Selection changed. Try Print / PDF again.');
   const snapshot=store.data;
   const report=isAf?afternoonReport(afState,kind==='daily'?date:start,kind):kind==='daily'?dailyReport(snapshot,date):weeklyReport(snapshot,start);
   const bytes=reportPDF(report);
@@ -203,6 +252,9 @@ async function readFile(input,kind){if(!input.files?.length)return;const file=in
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled||!store)return;guarded(()=>{
  if(b.dataset.view||b.dataset.go)return navigate(b.dataset.view||b.dataset.go);
  if(b.id==='mode-afternoon'||b.id==='mode-morning')return switchPrepMode(b.id==='mode-afternoon'?'afternoon':'morning');
+ if(b.id==='week-range-calendar'||b.id==='week-range-rolling')return changeWeekPreference(b.id.endsWith('calendar')?'calendar':'rolling');
+ if(b.id==='calendar-prev'||b.id==='calendar-next'||b.id==='calendar-today')return setCalendarAnchor(b.id==='calendar-today'?null:nextDate(calendarStart(),b.id==='calendar-prev'?-7:7));
+ if(b.dataset.calendarDate)return selectCalendarDate(b.dataset.calendarDate);
  if(b.id.startsWith('af-'))return afClick(b);
  if(b.dataset.zero){
   const t=$('carry-'+b.dataset.zero);
@@ -236,7 +288,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
  case 'recover':return store.flush().then(()=>store.recovery()).then(v=>{if(!v)return tell('No recovery snapshot available',true);if(confirm('Restore the previous recovery snapshot?'))return persist(resetPeriod(v.data,false),'Recovery restored',true)}).catch(e=>tell(e.message,true));
  case 'week-build':weekMode='build';return render();
  case 'week-prep':weekMode='prep';return render();
- case 'csv':return download('prep-week-'+periodStart()+'-'+weekMode+'.csv',exportWeek(state,weekMode,periodStart()),'text/csv');
+ case 'csv':return download('prep-week-'+weeklyStart()+'-'+weekMode+'.csv',exportWeek(state,weekMode,weeklyStart()),'text/csv');
  case 'daily-print':return prepareReport('daily',b);
  case 'print':return prepareReport('weekly',b);
  case 'report-print':return printReport();
@@ -251,6 +303,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!store||busy||failed)
  if(t.id.startsWith('af-'))return afChange(t);
  if(t.id==='forecast-file'||t.id==='sales-file')return readFile(t,t.id==='sales-file'?'sales':'forecast');
  if(t.id==='restore-file')return (async()=>{try{const f=t.files[0];if(!f)return;if(!/\.json$/i.test(f.name)||f.size>10e6)throw Error('Choose a Prep JSON backup under 10 MB');const v=parseBackup(await f.text());if(JSON.stringify(v)===JSON.stringify(state))throw Error('Backup already imported');if(confirm('Replace current Prep data? A recovery snapshot will be saved.'))await persist(resetPeriod(v,false),'Backup restored',true)}catch(e){tell(e.message,true)}finally{t.value=''}})();
+ if(t.id==='calendar-date'&&t.value)return setCalendarAnchor(t.value);
  if(t.id==='week-select'&&t.value){rollingStart=t.value;followingToday=false;return persist(focusPeriod(state,t.value),'Week saved')}
  if(t.id==='manage-report'){manageStart=t.value;return render()}
  if(t.id==='theme')return persist(setTheme(state,t.value),'Appearance saved');
@@ -432,7 +485,13 @@ appearanceQuery.addEventListener('change',reconcileSystemAppearance);
 window.addEventListener('focus',reconcileSystemAppearance);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileSystemAppearance()});
 function reconcileCalendar(){
- if(prepMode==='afternoon'||document.hidden||!state||busy||failed||store?.pending||isTextEntry(document.activeElement)||!['daily','weekly'].includes(view))return;
+ if(document.hidden||!state||busy||failed||store?.pending||isTextEntry(document.activeElement)||!['daily','weekly'].includes(view))return;
+ if(isCalendarWeek()){
+  const today=calendarToday();
+  if(lastCalendarToday!==today&&!reportSession&&!reportPreparing){const previous=lastCalendarToday;lastCalendarToday=today;if(previous!==null&&calendarAnchors[calendarContext()]===null)render()}
+  return;
+ }
+ if(prepMode==='afternoon')return;
  const today=localToday();if(today===calendarDay)return;calendarDay=today;
  if(followingToday)showPeriod(today,today,true);
 }
@@ -479,8 +538,8 @@ function afDaily(){
  return '<section><h2>Afternoon daily draft</h2>'+afPicker()+'<h3>'+dateLabel(d)+' 4 PM to '+dateLabel(q.tomorrow)+' 4 PM</h3><p>'+ (q.ready?'Afternoon source coverage complete (uncertified)':'Afternoon incomplete or not scheduled')+' · Bacon '+(q.baconReady?'available':'unavailable')+'</p>'+afIssue(q)+'<p>Draft buffers: beef '+fmt(afState.beefBuffer)+' cases; potatoes '+fmt(afState.potatoBuffer)+' bags. Blank draft on hand = 0.</p><div class="actions"><button id="af-daily-report"'+(!has?' disabled':'')+'>Draft Print / PDF</button><button id="af-snapshot"'+(!has?' disabled':'')+'>Save draft snapshot</button></div><details><summary>Production action quantities and source dates</summary><div class="scrolltable"><table><thead><tr><th>Product</th><th>Lunch '+d+'</th><th>Morning '+q.tomorrow+'</th><th>Combined</th><th>Source unit</th></tr></thead><tbody>'+PRODUCTS.filter(p=>p.id!=='P00001').map(p=>'<tr><th>'+esc(p.name)+'</th><td>'+esc(q.parts.dinner?.[p.id]??'—')+'</td><td>'+esc(q.parts.opening?.[p.id]??'—')+'</td><td>'+esc(q.quantities[p.id]??'—')+'</td><td>'+esc(p.unit)+'</td></tr>').join('')+'</tbody></table></div><p>Bacon '+d+': '+esc(q.quantities.P00001??'—')+' pounds (same-day total).</p>'+[d,q.tomorrow].map(x=>'<p>'+x+': '+(afState.dates[x]?.split?esc(afState.dates[x].split.stamp+' · '+afState.dates[x].split.source):'No split forecast')+(afState.dates[x]?.summary?' · Summary '+esc(afState.dates[x].summary.stamp):'')+'</p>').join('')+'</details></section><div class="items">'+rows.map(r=>'<article class="item" data-af-item="'+r.id+'"><header><h3>'+esc(r.name)+'</h3><small>'+esc(r.unit)+'</small></header><div class="numbers"><label>Build to<strong data-af-build="'+r.id+'">'+fmt(r.build)+'</strong></label><label>Draft on hand<input id="af-carry-'+r.id+'" type="number" min="0" max="100000000" step="any" inputmode="decimal" aria-label="'+esc(r.name)+' draft on hand" value="'+(r.onHand??'')+'"'+(r.fixed||r.build===null?' disabled':'')+'></label><label class="prep">Draft prep<strong data-af-prep="'+r.id+'">'+fmt(r.prep)+'</strong></label></div></article>').join('')+'</div>';
 }
 function afWeek(){
- const start=afStart(),dates=weekDates(start),qs=dates.map(d=>afternoonDemand(afState,d)),rows=afternoonWeek(afState,start,afWeekMode);
- return '<section><h2>Afternoon weekly draft</h2>'+afPicker()+'<p id="af-coverage">'+qs.filter(q=>q.ready).length+' of 7 complete afternoon windows · '+qs.filter(q=>q.baconReady).length+' same-date bacon totals. A full week needs eight source dates.</p><div class="controls"><button id="af-build" aria-pressed="'+(afWeekMode==='build')+'">Build to</button><button id="af-required" aria-pressed="'+(afWeekMode==='prep')+'">Draft prep</button></div><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+d.slice(5)+(inferredAfClosed(afState,d)?'<br><span class="closed-label">CLOSED</span>':'')+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+rows.map(r=>'<tr><th>'+esc(r.name)+' <small>'+esc(r.unit)+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'</tbody></table></div><p>— = missing or blocked; no assumed zero. Weekly PDF always uses build-to quantities.</p><div class="actions"><button id="af-week-report"'+(!rows.some(r=>r.values.some(v=>v!==null))?' disabled':'')+'>Draft Print / PDF</button><button id="af-csv"'+(!rows.some(r=>r.values.some(v=>v!==null))?' disabled':'')+'>Export TEST draft CSV</button></div></section>';
+ const start=weeklyStart(),dates=weekDates(start),qs=dates.map(d=>afternoonDemand(afState,d)),rows=afternoonWeek(afState,start,afWeekMode);
+ return '<section><h2>Afternoon weekly draft</h2>'+weekToggle()+(isCalendarWeek()?calendarPicker():afPicker())+'<p id="af-coverage">'+qs.filter(q=>q.ready).length+' of 7 complete afternoon windows · '+qs.filter(q=>q.baconReady).length+' same-date bacon totals. A full week needs eight source dates.</p><div class="controls"><button id="af-build" aria-pressed="'+(afWeekMode==='build')+'">Build to</button><button id="af-required" aria-pressed="'+(afWeekMode==='prep')+'">Draft prep</button></div><div class="scrolltable"><table><thead><tr><th>Item</th>'+dates.map(d=>'<th>'+d.slice(5)+(inferredAfClosed(afState,d)?'<br><span class="closed-label">CLOSED</span>':'')+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+rows.map(r=>'<tr><th>'+esc(r.name)+' <small>'+esc(r.unit)+'</small></th>'+r.values.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+fmt(r.total)+'</td></tr>').join('')+'</tbody></table></div><p>— = missing or blocked; no assumed zero. Weekly PDF always uses build-to quantities.</p><div class="actions"><button id="af-week-report"'+(!rows.some(r=>r.values.some(v=>v!==null))?' disabled':'')+'>Draft Print / PDF</button><button id="af-csv"'+(!rows.some(r=>r.values.some(v=>v!==null))?' disabled':'')+'>Export TEST draft CSV</button></div></section>';
 }
 function afImport(){
  let out='<section><h2>Afternoon report import</h2><p>Use the unsummarized 7-Day Pre-Production Summary. Select one or multiple XLSX or CSV exports. Files are parsed on-device; only use synthetic/non-operational data in TEST. Summarized reports can supply same-date bacon, not a fabricated action split.</p><label for="af-files">CrunchTime reports</label><input id="af-files" type="file" multiple accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" aria-describedby="af-import-error" aria-invalid="'+(afImportError?'true':'false')+'"><p id="af-import-error" class="warning af-import-error" role="alert"'+(afImportError?'':' hidden')+'>'+esc(afImportError)+'</p>'+(afWorkspace==='demo'?'<div class="actions"><button id="af-demo-a">Download synthetic report A</button><button id="af-demo-b">Download overlapping sample B</button></div>':'<p>For reports A, B and C, open the synthetic testing workspace above.</p>')+'<p>Saved source dates: '+Object.keys(afState.dates).length+'</p></section>';
@@ -528,8 +587,11 @@ async function afClick(b){
  if(id==='af-save-schedule'){if($('af-schedule').value!=='normal'&&!confirm('Confirm this schedule is verified for the selected business date. Nonzero source conflicts will be blocked.'))return;return persistAf(setAfternoonSchedule(afState,d,$('af-schedule').value,$('af-note').value),'Draft schedule saved',true)}
  if(id==='af-backup')return download(afWorkspace==='demo'?'prep-afternoon-SYNTHETIC-draft.json':'prep-afternoon-TEST-draft.json',JSON.stringify(afternoonWorkspaceBackup(afWorkspace,afState)),'application/json');
  if(id==='af-recover'){const next=await afStore.recovery();if(!next)return tell('No afternoon recovery snapshot',true);assertAfternoonWorkspaceStore(afWorkspace,next.store,state.store);if(afState.store&&next.store&&afState.store!==next.store)throw Error('Recovery store mismatch');if(confirm('Restore the last afternoon recovery snapshot?'))return persistAf(next,'Afternoon recovery restored',true)}
- if(id==='af-csv'){const r=afternoonWeek(afState,start,afWeekMode),lines=[[afWorkspace==='demo'?'UNCERTIFIED SYNTHETIC TEST DRAFT - NOT FOR OPERATIONAL PREP':'UNCERTIFIED TEST DRAFT - NOT FOR OPERATIONAL PREP','Unit',...weekDates(start).map(d=>d+(inferredAfClosed(afState,d)?' CLOSED':'')),'Total'],...r.map(x=>[x.name,x.unit,...x.values.map(y=>y??''),x.total??''])];return download('TEST-DRAFT-afternoon-'+start+'.csv',lines.map(x=>x.map(y=>'"'+String(y).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n','text/csv')}
+ if(id==='af-csv'){const start=weeklyStart(),r=afternoonWeek(afState,start,afWeekMode),lines=[[afWorkspace==='demo'?'UNCERTIFIED SYNTHETIC TEST DRAFT - NOT FOR OPERATIONAL PREP':'UNCERTIFIED TEST DRAFT - NOT FOR OPERATIONAL PREP','Unit',...weekDates(start).map(d=>d+(inferredAfClosed(afState,d)?' CLOSED':'')),'Total'],...r.map(x=>[x.name,x.unit,...x.values.map(y=>y??''),x.total??''])];return download('TEST-DRAFT-afternoon-'+start+'.csv',lines.map(x=>x.map(y=>'"'+String(y).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n','text/csv')}
  }catch(e){tell(e.message,true)}
 }
-try{store=await openStorage();state=resetPeriod(store.data);try{if(localStorage.getItem('fg-prep-test-mode')==='afternoon'){afStore=await openAfternoonStorage(afWorkspace);afState=afStore.data;prepMode='afternoon'}}catch{prepMode='morning'};try{const r=await fetch('./version.json',{cache:'no-store'});if(r.ok)build=await r.json()}catch{};network();render();tell('Saved locally');setupWorker()}catch(e){failed=true;tell('Storage unavailable: '+e.message,true);app.textContent='Your data has not been reset. Close other Prep windows, or recover from a private backup.'}
+try{store=await openStorage();state=resetPeriod(store.data);
+ let prior=null,existing=store.revision>0||state.store!==null;
+ try{prior=localStorage.getItem(WEEK_PREF);existing=existing||localStorage.getItem('fg-prep-test-mode')!==null||localStorage.getItem('fg-prep-test-af-workspace')!==null}catch{}
+ rememberWeekPreference(resolveWeekPreference(prior,existing));try{if(localStorage.getItem('fg-prep-test-mode')==='afternoon'){afStore=await openAfternoonStorage(afWorkspace);afState=afStore.data;prepMode='afternoon'}}catch{prepMode='morning'};try{const r=await fetch('./version.json',{cache:'no-store'});if(r.ok)build=await r.json()}catch{};network();render();tell('Saved locally');setupWorker()}catch(e){failed=true;tell('Storage unavailable: '+e.message,true);app.textContent='Your data has not been reset. Close other Prep windows, or recover from a private backup.'}
 
