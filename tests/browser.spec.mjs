@@ -18,7 +18,9 @@ async function done(p,id){await p.locator('[data-done="'+id+'"]').check();await 
 async function complete(p){for(const i of ITEMS){if(!i.fixed)await carry(p,i.id,0);await done(p,i.id)}await p.locator('#finish').click();await expect(status(p)).toHaveText('Day completed and saved')}
 async function worker(p){await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));await expect.poll(()=>p.evaluate(()=>!!navigator.serviceWorker.controller)).toBeTruthy()}
 async function control(request,q){await request.get(base+'/__control?'+q)}
-test.beforeEach(async({request})=>{await control(request,'offline=0&build=browser-test-1')});
+// Existing behavioral regressions explicitly exercise the original rolling view;
+// calendar.spec.mjs separately tests fresh installs, migration, and both date modes.
+test.beforeEach(async({request,context})=>{await control(request,'offline=0&build=browser-test-1');await context.addInitScript(()=>{try{if(!localStorage.getItem('fg-prep-test-week-view'))localStorage.setItem('fg-prep-test-week-view','rolling')}catch{}})});
 test.afterEach(async({request})=>{await control(request,'offline=0')});
 // 8 import and replacement
 test('Import preview requires explicit 7 dates and contains 77 records',async({page:p})=>{await load(p);await preview(p);await expect(p.locator('#preview')).toContainText('77 ingredient records');await expect(p.locator('#apply-import')).toBeDisabled();await p.locator('[data-pick="'+start+'"]').check();await expect(p.locator('#apply-import')).toBeDisabled();await p.locator('#select-all').click();await apply(p);await expect(p.locator('.day-select button')).toHaveCount(7)});
@@ -141,7 +143,7 @@ test('Revision 4 offline keyboard entry and theme preserve local data after relo
 });
 test('Revision 4 stamped update keeps explicit and blank carryover completion and selected appearance',async({page:p,request})=>{
  test.setTimeout(90000);await init(p);await worker(p);await carry(p,'beef',1.25);await done(p,'cheese');await p.emulateMedia({colorScheme:'light'});await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');
- await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.2.2 TEST Revision 1');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
+ await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.3.0 TEST Revision 1');await control(request,'build=browser-test-r4');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});
  await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('#carry-cheese')).toHaveValue('');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('html')).toHaveAttribute('data-theme','dark');await expect(p.locator('#bottomNav')).toBeVisible();await nav(p,'Settings');await expect(p.locator('#build-sha')).toHaveText('browser-test-r4');
 });
 
@@ -267,7 +269,7 @@ test('Revision 6 overlap import, calendar and saved carryover work offline',asyn
  await init(p);await worker(p);await control(request,'offline=1');await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.5);await p.reload();await expect(status(p)).toHaveText('Saved locally');await expect(p.locator('#carry-beef')).toHaveValue('1.5');await expect(p.locator('#week-select option')).toHaveCount(2);
 });
 test('Revision 6 actual synthetic rollback to frozen R5 build and re-upgrade preserves overlaps and data',async({page:p,request})=>{
- test.setTimeout(90000);await init(p);await worker(p);await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.25);await done(p,'cheese');await nav(p,'Settings');await control(request,'build=rollback-r5&rollback=1');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('#week-select option')).toHaveCount(2);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 5');await expect(p.locator('#build-sha')).toHaveText('rollback-r5');await control(request,'build=restored-r7');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.2.2 TEST Revision 1');await expect(p.locator('#build-sha')).toHaveText('restored-r7');
+ test.setTimeout(90000);await init(p);await worker(p);await addOverlap(p);await date(p,newRollDates[0]);await carry(p,'beef',1.25);await done(p,'cheese');await nav(p,'Settings');await control(request,'build=rollback-r5&rollback=1');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});p.on('dialog',d=>d.accept());await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await expect(p.locator('#week-select option')).toHaveCount(2);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.0.0 TEST Revision 5');await expect(p.locator('#build-sha')).toHaveText('rollback-r5');await control(request,'build=restored-r7');await p.locator('#check-update').click();await expect(p.locator('#update')).toBeVisible({timeout:20000});await p.locator('#apply-update').click();await expect(status(p)).toHaveText('Saved locally',{timeout:20000});await expect(p.locator('#carry-beef')).toHaveValue('1.25');await expect(p.locator('[data-done=cheese]')).toBeChecked();await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Version 1.3.0 TEST Revision 1');await expect(p.locator('#build-sha')).toHaveText('restored-r7');
 });
 
 // Revision 7: four additional scenarios across all three browser engines.
@@ -295,7 +297,7 @@ test('Revision 7 all 13 daily headers show approved units and references with un
   await expect(p.locator('[data-build="'+id+'"]')).toHaveText(String(n));
   await expect(p.locator('[data-prep="'+id+'"]')).toHaveText(String(n));
  }
- await expect(p.locator('.brand small')).toHaveText('v1.2.2 TEST · Revision 1');
+ await expect(p.locator('.brand small')).toHaveText('v1.3.0 TEST · Revision 1');
 });
 test('Revision 7 unit references fit beside item names in light and dark themes at narrow, phone and desktop widths',async({page:p})=>{
  await p.emulateMedia({colorScheme:'light'});await init(p);
@@ -361,7 +363,7 @@ test('Baseline supplement: lowercase cambro header survives appearance change',a
  await init(p);await expect(p.locator('[data-item=beef] .unit-reference')).toHaveText('(1 cambro = 1 case)');await p.locator('#themeToggle').click();await expect(status(p)).toHaveText('Appearance saved');await expect(p.locator('[data-item=beef] .unit-reference')).toHaveText('(1 cambro = 1 case)');
 });
 test('Baseline supplement: contract and revision stay consistent in diagnostics',async({page:p})=>{
- await init(p);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Module contract: 1 · Schema: 1');await expect(p.locator('#app')).toContainText('Version 1.2.2 TEST Revision 1');const v=await p.evaluate(()=>fetch('./version.json').then(r=>r.json()));expect(v).toEqual({version:'1.2.2',revision:1,environment:'TEST',sha:'browser-test-1'});
+ await init(p);await nav(p,'Settings');await expect(p.locator('#app')).toContainText('Module contract: 1 · Schema: 1');await expect(p.locator('#app')).toContainText('Version 1.3.0 TEST Revision 1');const v=await p.evaluate(()=>fetch('./version.json').then(r=>r.json()));expect(v).toEqual({version:'1.3.0',revision:1,environment:'TEST',sha:'browser-test-1'});
 });
 const reportPanel=p=>p.locator('#report-panel');
 const reportText=p=>p.locator('#report-preview svg');
@@ -435,10 +437,10 @@ test('Print/PDF: no forecast gates output and dark mode does not change report a
 
 // Four certified production promotion scenarios adapted for TEST-only verification.
 test('Certified baseline parity: TEST install identity and diagnostic version',async({page:p,request})=>{
- await load(p);await expect(p).toHaveTitle('Prep Calculator TEST');await expect(p.locator('.brand small')).toHaveText('v1.2.2 TEST · Revision 1');
+ await load(p);await expect(p).toHaveTitle('Prep Calculator TEST');await expect(p.locator('.brand small')).toHaveText('v1.3.0 TEST · Revision 1');
  const m=await (await request.get('manifest.webmanifest')).json(),v=await (await request.get('version.json')).json();
  expect([m.name,m.short_name,m.id,m.start_url,m.scope,m.display]).toEqual(['Prep Calculator TEST','Prep TEST','./','./','./','standalone']);
- expect(v).toEqual({version:'1.2.2',revision:1,environment:'TEST',sha:'browser-test-1'});
+ expect(v).toEqual({version:'1.3.0',revision:1,environment:'TEST',sha:'browser-test-1'});
  await nav(p,'Import');await expect(p.locator('a[href*="fixtures/"]')).toHaveCount(4);
  await nav(p,'Settings');await expect(p.locator('#check-update')).toBeVisible();await expect(p.locator('#verify-update')).toBeVisible();
 });

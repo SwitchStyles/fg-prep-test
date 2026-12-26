@@ -1,4 +1,13 @@
-export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.2.2',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Holiday Import Hotfix Revision 1: bounded missing dates are closed, partial ingredient days rejected, morning and afternoon draft handling and reports updated. Operational mapping not certified.'});
+export default Object.freeze({id:'prep',name:'Prep Calculator',version:'1.3.0',contract:1,storageSchema:1,backupSchema:1,capabilities:Object.freeze(['offline','backup','calculate']),releaseNotes:'TEST Calendar Week View Revision 1: Monday through Sunday or rolling weeks, remembered preference, matching weekly print PDF and CSV. Holiday hotfix preserved. Operational mapping not certified.'});
+// Presentation-only calendar helpers: never register arbitrary windows as reports.
+export function mondayOfWeek(d){
+ const key=dateKey(d),weekday=new Date(key+'T00:00:00Z').getUTCDay();
+ return nextDate(key,-((weekday+6)%7));
+}
+export function calendarWeek(d){return weekDates(mondayOfWeek(d))}
+export function resolveWeekPreference(value,hasExistingData=false){
+ return value==='calendar'||value==='rolling'?value:hasExistingData?'rolling':'calendar';
+}
 // Presentation only; canonical calculator units, quantities and exports remain unchanged.
 export const PREP_LABELS=Object.freeze(Object.fromEntries([
  ['bacon','Sheets',''],
