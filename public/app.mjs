@@ -1,8 +1,9 @@
-import descriptor,{PREP_LABELS,mondayOfWeek,resolveWeekPreference,dailyReport,weeklyReport,reportSVG,reportPDF,AFTERNOON_MAPPING,openAfternoonStorage,parsePreProductionFile,legacyFromPreProduction,reviewAfternoonWorkspaceImport,assertAfternoonWorkspaceStore,afternoonDemand,afternoonRows,afternoonWeek,afternoonReport,setAfternoonDate,setAfternoonBuffer,setAfternoonCarry,setAfternoonSchedule,saveAfternoonSnapshot,afternoonWorkspaceBackup,restoreAfternoonWorkspaceBackup,afternoonDemoCSV,afternoonBusinessDate,inferredAfClosed} from './module.mjs';
+import descriptor,{PREP_LABELS,mondayOfWeek,resolveWeekPreference,dailyReport,weeklyReport,reportSVG,reportPDF,AFTERNOON_MAPPING,openAfternoonStorage,parsePreProductionFile,legacyFromPreProduction,reviewAfternoonWorkspaceImport,assertAfternoonWorkspaceStore,afternoonDemand,afternoonRows,afternoonWeek,afternoonReport,setAfternoonDate,setAfternoonBuffer,setAfternoonCarry,setAfternoonSchedule,saveAfternoonSnapshot,afternoonWorkspaceBackup,restoreAfternoonWorkspaceBackup,afternoonDemoCSV,afternoonBusinessDate,inferredAfClosed,backupFilenames} from './module.mjs';
 import {PRODUCTS,ITEMS,weekDates,nextDate,localToday,forecastSelection,selectReport,deleteReportPlan,deleteReport,clearPrepData,rowsFor,selectDay,changeCarry,setDone,finishDay,reopenDay,setBuffer,setTheme,applyForecast,applySales,weekly,exportWeek,dayStatus,operating,reportStatus,forecastSame} from './calculator.mjs';
 import {parseForecast,parseSales} from './import.mjs';
 import {parseBackup,encodeBackup} from './backup.mjs';
 import {openStorage,DB_NAME} from './storage.mjs';
+const PREP_ENVIRONMENT='TEST', backupNames=backupFilenames(PREP_ENVIRONMENT);
 const app=document.querySelector('#app'),status=document.querySelector('#status');
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -10,7 +11,7 @@ const fmt=n=>n===null?'—':Number(n.toFixed(4)).toLocaleString('en-US',{maximum
 const money=n=>n===undefined?'Not imported':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const dateLabel=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 const numInput=v=>v===''?null:Number(v);
-let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.3.0',sha:'development',revision:1},onlineReady=false;
+let store,state,view='daily',weekMode='build',preview=null,busy=false,failed=false,registration=null,build={version:'1.3.1',sha:'development',revision:1,environment:PREP_ENVIRONMENT},onlineReady=false;
 function tell(message,error=false){status.textContent=message;status.classList.toggle('error',error)}
 const appearanceQuery=matchMedia('(prefers-color-scheme: dark)');
 const systemAppearance=()=>matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -281,10 +282,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
  case 'today-period':return showPeriod(localToday(),localToday(),true);
  case 'previous-period':return showPeriod(nextDate(periodStart(),-7));
  case 'next-period':return showPeriod(nextDate(periodStart(),7));
- case 'delete-report':{const start=$('manage-report').value,plan=deleteReportPlan(state,start);if(!confirm('Delete the saved report '+dateRange(start)+'? This removes '+plan.exclusive.length+' exclusive dates (including '+plan.completed.length+' completed dates), their prep, sales and history. '+plan.shared.length+' shared dates remain. A private backup will download and a recovery snapshot will be saved.'))return;const next=deleteReport(state,start);download('prep-before-delete.json',JSON.stringify(encodeBackup(state),null,2),'application/json');return persist(resetPeriod(next),'Selected report deleted',true)}
- case 'clear-prep':{if(!confirm('Clear ALL morning forecasts, prep entries, sales and history? Afternoon drafts stay separate. Appearance and the default beef buffer stay. A private backup will download and a recovery snapshot will be saved.'))return;const next=clearPrepData(state);download('prep-before-clear.json',JSON.stringify(encodeBackup(state),null,2),'application/json');return persist(resetPeriod(next),'All prep data cleared',true)}
+ case 'delete-report':{const start=$('manage-report').value,plan=deleteReportPlan(state,start);if(!confirm('Delete the saved report '+dateRange(start)+'? This removes '+plan.exclusive.length+' exclusive dates (including '+plan.completed.length+' completed dates), their prep, sales and history. '+plan.shared.length+' shared dates remain. A private backup will download and a recovery snapshot will be saved.'))return;const next=deleteReport(state,start);download(backupNames.beforeDelete,JSON.stringify(encodeBackup(state),null,2),'application/json');return persist(resetPeriod(next),'Selected report deleted',true)}
+ case 'clear-prep':{if(!confirm('Clear ALL morning forecasts, prep entries, sales and history? Afternoon drafts stay separate. Appearance and the default beef buffer stay. A private backup will download and a recovery snapshot will be saved.'))return;const next=clearPrepData(state);download(backupNames.beforeClear,JSON.stringify(encodeBackup(state),null,2),'application/json');return persist(resetPeriod(next),'All prep data cleared',true)}
  case 'save-buffer':{const next=setBuffer(state,numInput($('buffer').value),$('buffer-current').checked&&currentDate()?[currentDate()]:[]);if(JSON.stringify(next)===JSON.stringify(state)){tell('Buffer saved');return}return persist(next,'Buffer saved',true)}
- case 'backup':return store.flush().then(()=>download('prep-test-backup.json',JSON.stringify(store.backup(),null,2),'application/json')).catch(saveFailure);
+ case 'backup':return store.flush().then(()=>download(backupNames.morning,JSON.stringify(store.backup(),null,2),'application/json')).catch(saveFailure);
  case 'recover':return store.flush().then(()=>store.recovery()).then(v=>{if(!v)return tell('No recovery snapshot available',true);if(confirm('Restore the previous recovery snapshot?'))return persist(resetPeriod(v.data,false),'Recovery restored',true)}).catch(e=>tell(e.message,true));
  case 'week-build':weekMode='build';return render();
  case 'week-prep':weekMode='prep';return render();
@@ -585,7 +586,7 @@ async function afClick(b){
  if(id==='af-snapshot')return persistAf(saveAfternoonSnapshot(afState,d),'TEST draft snapshot saved',true);
  if(id==='af-buffers')return persistAf(setAfternoonBuffer(afState,numInput($('af-beef').value),numInput($('af-potato').value)),'Draft buffers saved',true);
  if(id==='af-save-schedule'){if($('af-schedule').value!=='normal'&&!confirm('Confirm this schedule is verified for the selected business date. Nonzero source conflicts will be blocked.'))return;return persistAf(setAfternoonSchedule(afState,d,$('af-schedule').value,$('af-note').value),'Draft schedule saved',true)}
- if(id==='af-backup')return download(afWorkspace==='demo'?'prep-afternoon-SYNTHETIC-draft.json':'prep-afternoon-TEST-draft.json',JSON.stringify(afternoonWorkspaceBackup(afWorkspace,afState)),'application/json');
+ if(id==='af-backup')return download(afWorkspace==='demo'?backupNames.synthetic:backupNames.afternoon,JSON.stringify(afternoonWorkspaceBackup(afWorkspace,afState)),'application/json');
  if(id==='af-recover'){const next=await afStore.recovery();if(!next)return tell('No afternoon recovery snapshot',true);assertAfternoonWorkspaceStore(afWorkspace,next.store,state.store);if(afState.store&&next.store&&afState.store!==next.store)throw Error('Recovery store mismatch');if(confirm('Restore the last afternoon recovery snapshot?'))return persistAf(next,'Afternoon recovery restored',true)}
  if(id==='af-csv'){const start=weeklyStart(),r=afternoonWeek(afState,start,afWeekMode),lines=[[afWorkspace==='demo'?'UNCERTIFIED SYNTHETIC TEST DRAFT - NOT FOR OPERATIONAL PREP':'UNCERTIFIED TEST DRAFT - NOT FOR OPERATIONAL PREP','Unit',...weekDates(start).map(d=>d+(inferredAfClosed(afState,d)?' CLOSED':'')),'Total'],...r.map(x=>[x.name,x.unit,...x.values.map(y=>y??''),x.total??''])];return download('TEST-DRAFT-afternoon-'+start+'.csv',lines.map(x=>x.map(y=>'"'+String(y).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n','text/csv')}
  }catch(e){tell(e.message,true)}
