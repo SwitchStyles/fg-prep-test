@@ -50,7 +50,7 @@ test('Duplicate restore rejected without revision change',async({page:p})=>{awai
 test('Cross-tab stale write blocked, newest data preserved',async({page:p,context})=>{await init(p);const other=await context.newPage();await load(other);await carry(p,'beef',1);await other.locator('#carry-beef').fill('9');await other.locator('#carry-beef').press('Tab');await expect(status(other)).toContainText('Newer data exists');await p.reload();await expect(p.locator('#carry-beef')).toHaveValue('1')});
 test('Forecast cancellation never changes storage',async({page:p})=>{await init(p);await preview(p,revised);await p.locator('[data-pick="'+start+'"]').check();await p.locator('#cancel-import').click();await expect(status(p)).toContainText('No data changed');await nav(p,'Daily');await expect(p.locator('[data-build=bacon]')).toHaveText('10')});
 // 8 offline, installation, responsive and update
-test('Manifest and local icon resources are installable',async({page:p,request})=>{await load(p);let m=await (await request.get('manifest.webmanifest')).json();expect(m.scope).toBe('./');expect(m.display).toBe('standalone');expect(m.icons.length).toBe(3);await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href','./icon-180.png');for(const i of m.icons)expect((await request.get(i.src)).ok()).toBeTruthy()});
+test('Manifest and local icon resources are installable',async({page:p,request})=>{await load(p);let m=await (await request.get('manifest.webmanifest')).json();expect(m.scope).toBe('./');expect(m.display).toBe('standalone');expect(m.icons.length).toBe(3);await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href','./prep-test-touch-r1.png');for(const i of m.icons)expect((await request.get(i.src)).ok()).toBeTruthy()});
 test('Offline reload and persisted entry',async({page:p,request})=>{await init(p);await worker(p);await control(request,'offline=1');await p.reload();await expect(status(p)).toHaveText('Saved locally');await carry(p,'beef',1.5);await p.reload();await expect(p.locator('#carry-beef')).toHaveValue('1.5');await expect(p.locator('[data-prep=beef]')).toHaveText('2')});
 test('Offline CSV import with downloaded fixture',async({page:p,request})=>{await load(p);await worker(p);await control(request,'offline=1');await preview(p);await p.locator('#select-all').click();await apply(p);await expect(p.locator('[data-prep=bacon]')).toHaveText('10')});
 test('Service worker cache scope preserves unrelated cache',async({page:p})=>{await load(p);await worker(p);await p.evaluate(async()=>{await caches.open('unrelated-test-calculator')});const keys=await p.evaluate(()=>caches.keys());expect(keys).toContain('unrelated-test-calculator');expect(keys.some(k=>k==='fg-prep-test-assets-browser-test-1')).toBeTruthy()});
@@ -328,7 +328,7 @@ const brandedIcons=[['icon-180.png',180],['icon-192.png',192],['icon-512.png',51
 test('Branding refresh actual decoded icon sizes, Apple Touch link and header artwork',async({page:p})=>{
  await load(p);
  await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('sizes','180x180');
- await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href','./icon-180.png');
+ await expect(p.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href','./prep-test-touch-r1.png');
  await expect(p.locator('.brand img')).toHaveAttribute('src','./icon-192.png');
  await expect.poll(()=>p.locator('.brand img').evaluate(i=>[i.complete,i.naturalWidth,i.naturalHeight])).toEqual([true,192,192]);
  for(const [path,size] of brandedIcons){

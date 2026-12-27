@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   node:
-    name: Node 581 checks
+    name: Node 582 checks
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -16,8 +16,8 @@ jobs:
       - run: |
           set -o pipefail
           npm test | tee node.log
-          grep -Fx '# tests 581' node.log
-          grep -Fx '# pass 581' node.log
+          grep -Fx '# tests 582' node.log
+          grep -Fx '# pass 582' node.log
           grep -Fx '# fail 0' node.log
           grep -Fx '# skipped 0' node.log
   browser:
