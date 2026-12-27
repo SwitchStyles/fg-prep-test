@@ -243,8 +243,8 @@ t('branding','manifest separates standard and maskable art without changing inst
 });
 t('branding','Apple Touch, favicon and header use the correct standard assets',()=>{
  const html=readFileSync('public/index.html','utf8');
- assert.match(html,/<link rel="apple-touch-icon" sizes="180x180" href="\.\/icon-180\.png">/);
- assert.match(html,/<link rel="icon" href="\.\/icon-192\.png">/);
+ assert.match(html,/<link rel="apple-touch-icon" sizes="180x180" href="\.\/prep-test-touch-r1\.png">/);
+ assert.match(html,/<link rel="icon" type="image\/png" sizes="192x192" href="\.\/prep-test-favicon-r1\.png">/);
  assert.match(html,/<div class="brand"><img src="\.\/icon-192\.png"/);
 });
 t('branding','all four artwork files are covered by the stamped manifest and offline worker',()=>{
@@ -328,8 +328,8 @@ t('certified baseline parity','install identity relative to TEST scope and separ
 t('certified baseline parity','protected TEST deploy allowlist and all exact-count gates',()=>{
  const deploy=readFileSync('.github/workflows/deploy.yml','utf8'),cert=readFileSync('.github/workflows/certify.yml','utf8'),reg=readFileSync('.github/workflows/regression.yml','utf8');
  assert.match(deploy,/github\.repository == 'SwitchStyles\/fg-prep-test' && github\.ref == 'refs\/heads\/main'/);assert.match(deploy,/needs: \[regression\]/);assert.match(deploy,/node scripts\/verify-live\.mjs/);
- assert.match(cert,/pull_request:\s*\n\s*branches: \[main\]/);assert.match(cert,/name: Prep TEST certification/);assert.match(cert,/Require all 1160 checks/);assert.doesNotMatch(cert,/pages: write|id-token: write|deploy-pages/);
- assert.match(reg,/# tests 581/);assert.match(reg,/# pass 581/);assert.match(reg,/Browser 193 checks/);assert.match(readFileSync('scripts/check-browser-count.mjs','utf8'),/stats\.expected!==193/);
+ assert.match(cert,/pull_request:\s*\n\s*branches: \[main\]/);assert.match(cert,/name: Prep TEST certification/);assert.match(cert,/Require all 1161 checks/);assert.doesNotMatch(cert,/pages: write|id-token: write|deploy-pages/);
+ assert.match(reg,/# tests 582/);assert.match(reg,/# pass 582/);assert.match(reg,/Browser 193 checks/);assert.match(readFileSync('scripts/check-browser-count.mjs','utf8'),/stats\.expected!==193/);
 });
 t('certified baseline parity','certified schema accepts synthetic overlap, history, sales, preferences and completed records',()=>{
  let s=extend(replace(complete(),[dates[1]]));s=c.applySales(s,parseSales(sales()),dates);s=c.setTheme(c.setBuffer(s,2),'dark');s=c.changeCarry(s,dates[2],'beef',1.25);s=c.setDone(s,dates[2],'cheese',true);
@@ -341,7 +341,7 @@ t('certified baseline parity','exact frozen R7 reference hashes and TEST artifac
  const pinned={'app.mjs':'dbbaeb985fadc364a22cc6a1f35ef07b28933d797bbbf3f89bc1a51529f82233','index.html':'e8114ea83222893bd6a40ce37706737f4aa860ccc47ab45bd87f93e7fb67c693','manifest.webmanifest':'240bbf4fb94e3d778bad94206ccee203f32e14139ff389e1c866a423967dec89','module.mjs':'19c058d12194f781f1836728e3f1b7e33a2b73c9d57db9842b2b6a0a1aec7695','stamp.mjs':'2ca9bba9d1b5faf485f9a61f3912f8ecce98d51f888f9b4194912b2149b184f8','storage.mjs':'9475544ebd750ad6a1fa969fbe3151019c210e700ef3429d0963c85a7e742054','style.css':'a571a495139fd11bd368ac5d02c8f27daf6176ac5ffb984eab9a48e3347d7af0','sw.js':'7fb74d0d17f1cfb195eb40bfdc185ddeaa814dcc074da9b9b7d2fd48946d816b'};
  for(const [name,hash] of Object.entries(pinned))assert.equal(createHash('sha256').update(readFileSync('tests/reference/certified-test/'+name)).digest('hex'),hash);
  const m=JSON.parse(readFileSync('_site/asset-manifest.json'));
- same(m.assets.map(a=>a.path).sort(),['app.mjs','backup.mjs','calculator.mjs','fixtures/forecast.csv','fixtures/next-week.csv','fixtures/replacement.csv','fixtures/sales.csv','icon-180.png','icon-192.png','icon-512.png','icon-maskable-512.png','import.mjs','index.html','manifest.webmanifest','module.mjs','storage.mjs','style.css','sw.js','sw-verify.js','version.json'].sort());
+ same(m.assets.map(a=>a.path).sort(),['app.mjs','backup.mjs','calculator.mjs','fixtures/forecast.csv','fixtures/next-week.csv','fixtures/replacement.csv','fixtures/sales.csv','apple-touch-icon.png','favicon.ico','prep-test-favicon-r1.png','prep-test-touch-r1.png','icon-180.png','icon-192.png','icon-512.png','icon-maskable-512.png','import.mjs','index.html','manifest.webmanifest','module.mjs','storage.mjs','style.css','sw.js','sw-verify.js','version.json'].sort());
  for(const path of ['tests','scripts','docs'])assert.equal(existsSync('_site/'+path),false);
  // All report functionality is within the currently mapped native module assets.
  assert.match(readFileSync('public/module.mjs','utf8'),/export function reportPDF/);
